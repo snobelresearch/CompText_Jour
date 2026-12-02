@@ -1,0 +1,640 @@
+---
+title: "Representation of Political Influencers in U.S. News Coverage"
+author: "Shahariar Nobel"
+date: '2026-12-02'
+format: html
+editor:
+  markdown:
+    wrap: sentence
+---
+
+Notes for to do: Add Summaries, Validiate, Be creative on Visualizations, Tables, Legends and Clean it up more.
+\
+\
+\
+This page is a visual summary of a computational analysis of U.S. news coverage of political social media influencers.
+The corpus has 876 articles from 24 outlets published Jan. 1, 2025 to Nov. 30, 2026, including written news and TV transcripts (CNN, Fox News).
+The articles were retrieved from NexisUni with a search for influencer terms (influencer, content creator, podcaster, YouTuber, TikToker, streamer, etc.) within 15 words of political terms (politics, election, White House, Congress, Republican, Democrat, MAGA, etc.), with an influencer or political term required in the headline or lead or at least three times in the text.
+Outlets are limited to those on the AllSides Media Bias Chart.
+This page uses the first 1,000 of 1,789 search results.
+
+# Research Questions
+
+RQ1: How do U.S. news outlets name and categorize political influencers?
+(KWIC)
+
+RQ2: Are political influencers represented as active agents (activated) or as people acted upon (passivated), and in which actions?
+(Dependency Parsing)
+
+RQ3: In what contexts do political influencers appear in news coverage?
+(LDA Topic Modeling)
+
+```{r include=FALSE}
+# set options
+options(stringsAsFactors = F)         # no automatic data transformation
+options("scipen" = 100, "digits" = 4) # suppress math annotation
+# load packages
+here::here()
+library(tidyverse)
+library(tidytext)
+library(rio)
+library(readtext)
+library(sentimentr)
+library(udpipe)
+#topic modeling
+library(quanteda)
+library(tm)
+library(topicmodels)
+library(lda)
+library(ldatuning)
+# from tutorial packages
+library(DT)
+library(knitr)
+library(kableExtra)
+library(reshape2)
+library(ggplot2)
+library(wordcloud)
+library(pals)
+library(SnowballC)
+library(flextable)
+
+```
+
+```{r include=FALSE}
+
+library(readr)
+
+# 1. Dropbox file link, ending in dl=1 so it downloads the CSV directly
+dropbox_url <- "https://www.dropbox.com/scl/fi/kbbb7ryzsmhy24dxr6uc0/articles_df_SN.csv?rlkey=8scl66wx6vqb6a4nthd9s76fo&st=5lfupprp&dl=1"
+
+# Allow up to 10 minutes for the large download (R's default is 60 seconds)
+options(timeout = 600) # (#)
+
+# 2. Create a temporary path that won't touch the git project folder
+tmp <- tempfile(fileext = ".csv")
+
+# 3. Download the file into the temporary space
+download.file(dropbox_url, destfile = tmp, mode = "wb")
+
+# 4. Read the CSV into R
+articles_df <- read_csv(tmp)
+
+# 5. Delete the temporary file (the data stays loaded in R's memory)
+unlink(tmp)
+```
+
+```{r include=FALSE}
+# Filter the body text only (data cleaning exercise, Oct. 5)
+articles_body <- articles_df |>
+  mutate(sentence = str_squish(sentence)) |>        # trim extra spaces
+  group_by(filename) |>
+  mutate(
+    line       = row_number(),
+    # body starts after the "Body" line
+    body_start = which(sentence == "Body")[1],
+    # body ends at the first of these markers
+    body_end   = coalesce(which(str_detect(sentence, regex("^(Load-Date:|Classification|End of Document)", ignore_case = TRUE)))[1], n() + 1L)
+  ) |>
+  filter(line > body_start, line < body_end) |>
+  ungroup() |>
+  # drop blank rows
+  filter(!is.na(sentence), sentence != "") |>
+  select(-line, -body_start, -body_end)
+
+# Media leaning (AllSides) and medium
+articles_body <- articles_body %>%
+  mutate(media_leaning = case_when(
+    publication_4 %in% c(
+      "The New York Times",
+      "The Associated Press",
+      "USA Today Online",
+      "USA Today",
+      "CNN Transcripts",
+      "CNN Wire",
+      "Axios",
+      "Atlantic Online",
+      "The Nation Blogs",
+      "Business Insider",
+      "NBCNEWS.com",
+      "The New Yorker"
+    ) ~ "Left",
+
+    publication_4 %in% c(
+      "TheHill.com",
+      "The Hill",
+      "Newsweek.com",
+      "Reason (Magazine)",
+      "Forbes.com (Forbes, Incorporated)",
+      "The Christian Science Monitor"
+    ) ~ "Center",
+
+    publication_4 %in% c(
+      "Fox News",
+      "The Daily Caller",
+      "MailOnline",
+      "Just the News",
+      "RealClearPolitics",
+      "National Review"
+    ) ~ "Right"
+  )) |>
+  mutate(medium = case_when(
+    publication_4 %in% c("CNN Transcripts", "Fox News") ~ "TV",
+    TRUE ~ "Written"
+  ))
+
+# check: should be 876 articles and 24 outlets, as in the text at the top of the page
+articles_body |> select(filename) |> n_distinct()
+articles_body |> select(publication_4) |> n_distinct()
+```
+
+# The corpus
+
+## Articles by outlet
+
+```{r}
+#| echo: false
+articles_body %>%
+  distinct(filename, .keep_all = TRUE) %>%
+  count(publication_4) %>%
+  arrange(desc(n)) %>%
+  ggplot(aes(x = reorder(publication_4, n), y = n,
+             fill = n)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = n), hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  theme(legend.position = "none") +
+  labs(
+    title = "Political Influencer Coverage by Publication",
+    subtitle = "NexisUni, Jan. 2025 - Nov. 2026",
+    y = "Number of Articles",
+    x = "Publication",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+## Articles by media leaning
+
+```{r}
+#| echo: false
+articles_leaning <- articles_body %>%
+  distinct(filename, .keep_all = TRUE) %>%
+  count(media_leaning, medium) %>%
+  mutate(pct_total = (n/sum(n))) %>%
+  mutate(pct_total = formattable::percent(pct_total))
+
+articles_leaning %>%
+  kbl(caption = "Political Influencer Articles by Media Leaning and Medium", font_size = 30) %>%
+  kable_classic(full_width = F, html_font = "Cambria") %>%
+  column_spec(1, bold = T, border_right = T) %>%
+  column_spec(3, width = "5em") %>%
+  column_spec(4, width = "5em", background = "yellow")
+
+articles_leaning %>%
+  ggplot(aes(x = media_leaning, y = n,
+             fill = medium)) +
+  geom_col(position = "dodge") +
+  labs(
+    title = "Political Influencer Coverage by Media Political Leaning",
+    subtitle = "Written news and TV transcripts",
+    y = "Number of Articles",
+    x = "Media Political Leaning",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+## Top two-word phrases by media leaning
+
+```{r}
+#| include: false
+data(stop_words)
+
+bigrams <- articles_body %>%
+  unnest_tokens(bigram, sentence, token = "ngrams", n = 2)
+
+bigrams1 <- bigrams %>%
+  filter(!is.na(bigram)) |>
+  separate(bigram, c("word1", "word2"), sep = " ")
+
+bigrams_leaning <- bigrams1 %>%
+  filter(!word1 %in% stop_words$word) |>
+  filter(!word2 %in% stop_words$word) |>
+  filter(!grepl('[0-9]', word1)) |>
+  filter(!grepl('[0-9]', word2)) |>
+  mutate(bigram = paste(word1, word2)) |>
+  # TV transcript markers, outlet boilerplate and other junk left in the body text
+  filter(!bigram %in% c("video clip", "begin video", "end video", "commercial break",
+                        "unidentified male", "unidentified female", "cnn anchor",
+                        "fox news", "news channel", "getty images", "contributed reporting",
+                        "news weather", "weather sports", "streaming video", "video head",
+                        "newstex authoritative", "authoritative content", "o'sullivan voice",
+                        "ford jr", "news contributor", "kevin corke", "york times",
+                        "york city")) |>
+  count(media_leaning, bigram, sort = TRUE) |>
+  group_by(media_leaning) |>
+  # share of all bigrams within each leaning (Week 9 pct_total)
+  mutate(pct_total = n / sum(n)) |>
+  slice_max(n, n = 20) |>
+  ungroup()
+```
+
+AI Disclosure: I used Claude Code (Anthropic) to help me adjust some codes for the cleaning process.
+
+```{r}
+#| echo: false
+bigrams_leaning %>%
+  ggplot(aes(x = reorder_within(bigram, pct_total, media_leaning), y = pct_total, fill = media_leaning)) +
+  geom_col(show.legend = FALSE) +
+  scale_x_reordered() +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 0.1)) +
+  coord_flip() +
+  facet_wrap(~media_leaning, scales = "free_y") +
+  labs(
+    title = "Top Two-Word Phrases by Media Leaning",
+    subtitle = "Share of all bigrams within each leaning",
+    y = "Percent of bigrams",
+    x = "",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+Note: "el sayed" and "abdul el" are the same person (Abdul El-Sayed)
+
+# RQ1: How are political influencers named and categorized?
+
+## Influencer terms in context (KWIC)
+
+```{r include=FALSE}
+articles_body <- articles_body %>%
+  mutate(unique_file_id = paste0(filename, "_", row_number()))
+
+my_corpus <- corpus(articles_body, text_field = "sentence",
+                    docid_field = "unique_file_id")
+
+my_tokens <- tokens(my_corpus)
+
+# Search terms follow the NexisUni search string
+# "podcast host" and the "star" terms are written out so they do not match "hosted" or "stardom"
+influencer_kwic <- kwic(
+  my_tokens,
+  phrase(c(
+    "influencer*",
+    "content creator",
+    "content creators",
+    "podcaster*",
+    "podcast host",
+    "podcast hosts",
+    "youtuber*",
+    "tiktoker*",
+    "streamer*",
+    "social media star",
+    "social media stars",
+    "youtube star",
+    "youtube stars",
+    "tiktok star",
+    "tiktok stars"
+  )),
+  window = 50
+) %>%
+  as.data.frame()
+
+# Link the results with the metadata
+influencer_kwic <- influencer_kwic %>%
+  inner_join(articles_body |> select(unique_file_id, filename, publication_4, media_leaning, medium),
+             by = c("docname" = "unique_file_id"))
+
+# Remove duplicate KWIC results
+influencer_kwic_clean <- influencer_kwic %>%
+  distinct(docname, from, to, pre, keyword, post, .keep_all = TRUE)
+
+nrow(influencer_kwic_clean)
+```
+
+```{r}
+#| echo: true
+influencer_kwic_clean %>%
+  count(pattern) %>%
+  arrange(desc(n)) %>%
+  ggplot(aes(x = reorder(pattern, n), y = n,
+             fill = n)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = n), hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  theme(legend.position = "none") +
+  labs(
+    title = "Political Influencer Terms in KWIC Results",
+    y = "Number of KWIC Matches",
+    x = "Search Term",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+```{r}
+#| echo: true
+influencer_kwic_clean %>%
+  count(media_leaning, pattern) %>%
+  group_by(media_leaning) %>%
+  mutate(pct_total = (n/sum(n))) %>%
+  ungroup() %>%
+  ggplot(aes(x = reorder(pattern, pct_total), y = pct_total,
+             fill = media_leaning)) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Political Influencer Terms by Media Leaning",
+    subtitle = "Share of each group's KWIC matches",
+    y = "Share of KWIC Matches",
+    x = "Search Term",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+Note: the search string used these terms, so their counts partly reflect how the corpus was built.
+
+## Adjectives describing influencers
+
+AI Disclosure: I used Claude Code (Anthropic) to help me adjust some codes
+
+```{r}
+#| include: false
+udmodel <- udpipe_download_model(language = "english")
+udmodel <- udpipe_load_model(udmodel$file_model)
+
+influencer_lines <- articles_body |>
+  filter(unique_file_id %in% influencer_kwic_clean$docname)
+
+annotated_text <- udpipe_annotate(udmodel,
+                                 x = influencer_lines$sentence,
+                                 doc_id = influencer_lines$unique_file_id,
+                                   parser = "default",
+                                   tagger = "default")
+annotated_df <- as.data.frame(annotated_text)
+
+adj_noun_pairs <- annotated_df |>
+  inner_join(
+    annotated_df |> select(doc_id, sentence_id, token, token_id, upos),
+    by = c("doc_id", "sentence_id", "head_token_id" = "token_id")
+  ) |>
+  # Filter for adjectives modifying nouns
+  filter(
+    dep_rel == "amod" &    # amod = adjectival modifier
+    upos.x == "ADJ" &      # first token is adjective
+    upos.y == "NOUN"       # head word is noun
+  ) |>
+  # Select and rename relevant columns
+  select(
+    article_id = doc_id,
+    sentence_id,
+    adjective = token.x,
+    noun = token.y
+  )
+
+influencer_adjectives <- adj_noun_pairs |>
+  filter(str_detect(tolower(noun), "influencer|podcaster|creator|youtuber|tiktoker|streamer")) |>
+  group_by(adjective, noun) |>
+  summarise(
+    frequency = n(),
+    articles = n_distinct(article_id)
+  ) |>
+  arrange(desc(frequency))
+```
+
+```{r}
+#| echo: false
+adj_noun_pairs |>
+  filter(str_detect(tolower(noun), "influencer|podcaster|creator|youtuber|tiktoker|streamer")) |>
+  mutate(adjective = tolower(adjective)) |>
+  count(adjective) |>
+  slice_max(n, n = 20) |>
+  ggplot(aes(x = reorder(adjective, n), y = n,
+             fill = n)) +
+  geom_col(position = "dodge") +
+  geom_text(aes(label = n), hjust = -0.2) +
+  coord_flip() +
+  scale_y_continuous(expand = expansion(mult = c(0, 0.1))) +
+  theme(legend.position = "none") +
+  labs(
+    title = "Top 20 Adjectives Describing Political Influencers",
+    y = "Frequency",
+    x = "Adjective",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+
+datatable(influencer_adjectives,
+          caption = "Adjectives describing political influencers",
+          options = list(pageLength = 20))
+```
+
+# RQ2: Are influencers activated or passivated?
+
+```{r include=FALSE}
+influencer_roles <- annotated_df |>
+  inner_join(
+    annotated_df |> select(doc_id, sentence_id, token, lemma, token_id, upos),
+    by = c("doc_id", "sentence_id", "head_token_id" = "token_id")
+  ) |>
+  # influencer word is the first token, the verb is the head word
+  filter(str_detect(tolower(token.x), "influencer|podcaster|creator|youtuber|tiktoker|streamer")) |>
+  filter(upos.y == "VERB") |>
+  # nsubj = subject, nsubj:pass = passive subject, obj = object
+  filter(dep_rel %in% c("nsubj", "nsubj:pass", "obj")) |>
+  mutate(role = case_when(
+    dep_rel == "nsubj" ~ "Activated",
+    dep_rel %in% c("nsubj:pass", "obj") ~ "Passivated"
+  )) |>
+  select(doc_id, sentence_id, influencer = token.x, dep_rel, role, verb = lemma.y, sentence)
+
+# Add media leaning and medium
+influencer_roles <- influencer_roles |>
+  inner_join(articles_body |> select(unique_file_id, publication_4, media_leaning, medium),
+             by = c("doc_id" = "unique_file_id"))
+
+nrow(influencer_roles)
+```
+
+## Activated vs. passivated
+
+```{r}
+#| echo: true
+roles_total <- influencer_roles %>%
+  count(role) %>%
+  mutate(pct_total = (n/sum(n))) %>%
+  mutate(pct_total = formattable::percent(pct_total))
+
+roles_total %>%
+  kbl(caption = "Political Influencers as Activated or Passivated", font_size = 30) %>%
+  kable_classic(full_width = F, html_font = "Cambria") %>%
+  column_spec(1, bold = T, border_right = T) %>%
+  column_spec(2, width = "5em") %>%
+  column_spec(3, width = "5em", background = "yellow")
+```
+
+## Top verbs for each role
+
+```{r}
+#| echo: true
+influencer_roles %>%
+  count(role, verb, sort = TRUE) %>%
+  group_by(role) %>%
+  slice_max(n, n = 15) %>%
+  ungroup() %>%
+  ggplot(aes(x = reorder_within(verb, n, role), y = n, fill = role)) +
+  geom_col(show.legend = FALSE) +
+  scale_x_reordered() +
+  coord_flip() +
+  facet_wrap(~role, scales = "free_y") +
+  labs(
+    title = "What Political Influencers Do and What Is Done to Them",
+    subtitle = "Top 15 verbs for each role",
+    y = "Count",
+    x = "",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+## Roles by media leaning
+
+```{r}
+#| echo: true
+influencer_roles %>%
+  count(media_leaning, role) %>%
+  group_by(media_leaning) %>%
+  mutate(pct_total = (n/sum(n))) %>%
+  ungroup() %>%
+  ggplot(aes(x = media_leaning, y = pct_total,
+             fill = role)) +
+  geom_col(position = "dodge") +
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Activated and Passivated Influencers by Media Leaning",
+    subtitle = "Share of each group's role matches",
+    y = "Share of Matches",
+    x = "Media Political Leaning",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+## Sentences to check the roles
+
+```{r}
+#| echo: true
+datatable(influencer_roles |> select(role, influencer, verb, publication_4, sentence),
+          caption = "Influencer roles with the source sentence",
+          options = list(pageLength = 10))
+```
+
+# RQ3: In what topical contexts do influencers appear?
+
+```{r include=FALSE}
+textdata <- articles_body %>%
+  select(filename, sentence, media_leaning) %>%
+  as.data.frame() %>%
+  rename(doc_id = filename, text = sentence)
+
+# 1. Define standard stopwords
+english_stopwords <- stopwords("en")
+
+# 2. Build corpus
+corpus <- Corpus(DataframeSource(textdata))
+
+# 3. Clean in correct sequence
+processedCorpus <- tm_map(corpus, content_transformer(tolower))
+processedCorpus <- tm_map(processedCorpus, removePunctuation, preserve_intra_word_dashes = TRUE)
+processedCorpus <- tm_map(processedCorpus, removeNumbers)
+
+# Remove stopwords BEFORE stemming
+processedCorpus <- tm_map(processedCorpus, removeWords, english_stopwords)
+
+# Stem documents after removing stopwords
+processedCorpus <- tm_map(processedCorpus, stemDocument, language = "en")
+processedCorpus <- tm_map(processedCorpus, stripWhitespace)
+```
+
+```{r tm3a}
+#| include: false
+#DTM: rows correspond to the documents in the corpus. Columns correspond to the terms in the documents. Cells correspond to the weights of the terms. (Girder)
+# compute document term matrix with terms >= minimumFrequency
+minimumFrequency <- 5
+DTM <- DocumentTermMatrix(processedCorpus, control = list(bounds = list(global = c(minimumFrequency, Inf))))
+# have a look at the number of documents and terms in the matrix
+dim(DTM)
+# due to vocabulary pruning, we have empty rows in our DTM
+# LDA does not like this. So we remove those docs from the
+# DTM and the metadata
+sel_idx <- slam::row_sums(DTM) > 0
+DTM <- DTM[sel_idx, ]
+textdata <- textdata[sel_idx, ]
+```
+
+```{r tm12}
+#| include: false
+# number of topics
+K <- 6
+# set random number generator seed
+set.seed(9161)
+#Latent Dirichlet Allocation, LDA
+topicModel2 <- LDA(DTM, K, method="Gibbs", control=list(iter = 500, verbose = 25, alpha = 0.2))
+tmResult <- posterior(topicModel2)
+theta <- tmResult$topics
+beta <- tmResult$terms
+topicNames <- apply(terms(topicModel2, 10), 2, paste, collapse = " ")  # reset topicnames
+```
+
+```{r include=FALSE}
+# Check dimensions
+nrow(theta)
+length(textdata$media_leaning)
+
+# Combine data
+topic_data <- data.frame(theta, media_leaning = textdata$media_leaning)
+
+# Aggregate data
+topic_proportion_per_leaning <- aggregate(. ~ media_leaning, data = topic_data, FUN = mean)
+
+# Topic labels: replace with your own labels after reading the top terms and source stories
+topic_labels <- c("Topic 1", "Topic 2", "Topic 3", "Topic 4", "Topic 5", "Topic 6")
+
+# Set topic names to aggregated columns
+colnames(topic_proportion_per_leaning)[2:(K+1)] <- topic_labels
+
+# Reshape data frame
+vizDataFrame <- melt(topic_proportion_per_leaning, id.vars = "media_leaning")
+```
+
+## Top terms per topic
+
+```{r}
+#| echo: true
+topic_terms <- tidy(topicModel2, matrix = "beta") %>%
+  group_by(topic) %>%
+  slice_max(beta, n = 10) %>%
+  ungroup() %>%
+  mutate(topic_label = factor(topic_labels[topic], levels = topic_labels),
+         term = reorder_within(term, beta, topic_label))
+
+topic_terms %>%
+  ggplot(aes(x = term, y = beta, fill = beta)) +
+  geom_bar(stat = "identity", show.legend = FALSE) +
+  coord_flip() +
+  scale_x_reordered() +
+  facet_wrap(~ topic_label, scales = "free_y") +
+  labs(title = "Top 10 Terms per Topic",
+       subtitle = "LDA, K = 6, NexisUni, Jan. 2025 - Nov. 2026",
+       caption = "Graphic by Shahariar Nobel, Dec 2026",
+       y="Probability of term in topic (beta)",
+       x="")
+```
+
+## Topics by media leaning
+
+```{r}
+#| echo: true
+ggplot(vizDataFrame, aes(x=media_leaning, y=value, fill=variable)) +
+  geom_bar(stat = "identity") + ylab("proportion") +
+  labs(title = "Common Topics in Political Influencer News Coverage, by Media Leaning",
+       subtitle = "Six probable topics in the news sample",
+       fill = "Topic",
+       caption = "Aggregate mean topic proportions per media leaning. Graphic by Shahariar Nobel, Dec 2026")
+```

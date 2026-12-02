@@ -36,7 +36,7 @@ library(DT)
 library(readr)
 
 # 1. Dropbox file link, ending in dl=1 so it downloads the CSV directly
-dropbox_url <- "PASTE_YOUR_DROPBOX_LINK_HERE&dl=1"
+dropbox_url <- "https://www.dropbox.com/scl/fi/kbbb7ryzsmhy24dxr6uc0/articles_df_SN.csv?rlkey=8scl66wx6vqb6a4nthd9s76fo&st=5lfupprp&dl=1"
 
 # Allow up to 10 minutes for the large download (R's default is 60 seconds)
 options(timeout = 600)
@@ -61,7 +61,6 @@ articles_df |>
 
 # Filter the body text only
 
-From the data cleaning exercise (Oct. 5). Each NexisUni file has a header (title, outlet, date, section, byline) before the line "Body" and a footer from "Load-Date" on. Keeping only the body stops words like "load date" and "rights reserved" from showing up in the bigrams and topics.
 
 ```{r}
 # check: how many articles have a "Body" line (should be close to the number of articles)
@@ -241,20 +240,34 @@ head(bigrams2, 100)
 # Clean bigrams: TV transcript markers and other junk left in the body text
 # Add to this list after reading the top bigrams
 
+junk_bigrams <- c(
+  "video clip",
+  "begin video",
+  "end video",
+  "commercial break",
+  "unidentified male",
+  "unidentified female",
+  "cnn anchor",
+  "fox news",
+  "news channel",
+  "getty images",
+  "contributed reporting",
+  # boilerplate and transcript labels
+  "news weather",
+  "weather sports",
+  "streaming video",
+  "video head",
+  "newstex authoritative",
+  "authoritative content",
+  "o'sullivan voice",
+  "ford jr",
+  "news contributor",
+  "kevin corke",
+  "york times"
+)
+
 bigrams2_clean <- bigrams2 |>
-  filter(!(paste(word1, word2) %in% c(
-    "video clip",
-    "begin video",
-    "end video",
-    "commercial break",
-    "unidentified male",
-    "unidentified female",
-    "cnn anchor",
-    "fox news",
-    "news channel",
-    "getty images",
-    "contributed reporting"
-  )))
+  filter(!(paste(word1, word2) %in% junk_bigrams))
 
 head(bigrams2_clean, 100)
 ```
@@ -268,23 +281,25 @@ bigrams_leaning <- bigrams1 %>%
   filter(!grepl('[0-9]', word1)) |>
   filter(!grepl('[0-9]', word2)) |>
   mutate(bigram = paste(word1, word2)) |>
-  filter(!bigram %in% c("video clip", "begin video", "end video", "commercial break",
-                        "unidentified male", "unidentified female", "cnn anchor",
-                        "fox news", "news channel", "getty images", "contributed reporting")) |>
+  filter(!bigram %in% junk_bigrams) |>
   count(media_leaning, bigram, sort = TRUE) |>
   group_by(media_leaning) |>
+  # share of all bigrams within each leaning (Week 9 pct_total)
+  mutate(pct_total = n / sum(n)) |>
   slice_max(n, n = 20) |>
   ungroup()
 
 bigrams_leaning %>%
-  ggplot(aes(x = reorder_within(bigram, n, media_leaning), y = n, fill = media_leaning)) +
+  ggplot(aes(x = reorder_within(bigram, pct_total, media_leaning), y = pct_total, fill = media_leaning)) +
   geom_col(show.legend = FALSE) +
   scale_x_reordered() +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 0.1)) +
   coord_flip() +
   facet_wrap(~media_leaning, scales = "free_y") +
   labs(
     title = "Top Two-Word Phrases by Media Leaning",
-    y = "Count",
+    subtitle = "Share of all bigrams within each leaning",
+    y = "Percent of bigrams",
     x = "",
     caption = "Graphic by Shahariar Nobel, Dec 2026"
   )
