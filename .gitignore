@@ -5,3 +5,11 @@ docs/nexis_master_articles_df_SN.csv
 .DS_Store
 .Rhistory
 .Rproj.user/
+
+# Class project NexisUni data (not for GitHub)
+Class_Project_689R/*.ZIP
+Class_Project_689R/*.XLSX
+Class_Project_689R/CP_Files_1_500/
+Class_Project_689R/CP_Files_501_1000/
+Class_Project_689R/file_raw_text/
+Class_Project_689R/*.csv
