@@ -26,3 +26,8 @@ Class_Project_689R/*.zip
 # API key and R session
 .Renviron
 .RData
+# Rendered page outputs and validation files with article text (not for GitHub)
+docs/*.csv
+Class_Project_689R/output.txt
+Class_Project_689R/*.xlsx
+Class_Project_689R/*.rmarkdown
