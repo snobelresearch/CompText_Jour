@@ -1219,7 +1219,7 @@ Overall, outlets mostly discussed influencers in connection with campaigns, the 
 
 Nexis Uni’s uneven outlet coverage, which omits some major center and right-wing outlets and over-represents others, may limit how well the findings generalize to U.S. news coverage. The study also combined broadcast transcripts and print news without analyzing them separately. Search terms may have biased the dataset.
 
-The AI classifier agreed with human coding in 84% of cases and tended to classify influencers as independent, which may affect the RQ2 results.
+The AI classifier agreed with human coding in 91.1% of validated cases (41 of 45), but it tended to miss target roles, so the share of targets in RQ2 may be underestimated.
 
 Future work could triangulate with another database to produce a more representative dataset and combine computational and human content analysis to better understand the coverage.
 
