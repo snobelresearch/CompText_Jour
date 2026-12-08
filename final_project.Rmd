@@ -1,0 +1,1322 @@
+---
+title: "JOUR698 Final Project"
+author: "YiranZ"
+date: "2025-05-10"
+output: html_document
+---
+
+::: {style="text-align: center;"}
+# 4B Movement in the English-Speaking World
+:::
+
+The 4B movement is a radical feminist movement that originated in South Korea between 2017 and 2019 (Lee & Jeong 2021). It advocates for four principles: no dating, no sex, no childbirth, and no marriage with men. This movement aims to reject traditional gender roles and challenge patriarchal culture. In this project, I aim to explore the 4B movement in the English-speaking world, particularly in the United States.
+
+My key **research questions** are:\
+1. How is the 4B movement reported by mainstream media?\
+2. What are participants of the 4B movement discussing in online spaces?
+
+**Data**:\
+I used data from newspaper articles and Reddit discussions.\
+1. **Newspaper**: I searched for “4B movement” in NexisUni and found 317 English-language articles published in North America before February 5th, 2025. After removing duplicates and excluding articles that did not mention the movement in the main body, the final sample size for newspaper articles is **238**.\
+2. **Reddit**: I also collected posts and comments from the “4Bmovement” subreddit between April 1st and May 1st, 2025. The final sample size for online discussions is **6,773**.
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+library(RedditExtractoR)
+library(stringi)
+library(lubridate)
+library(wordcloud)
+library(RColorBrewer)
+library(tidyverse)
+library(rio)
+library(readtext)
+library(janitor)             
+#topic modeling
+library(quanteda)
+library(tm)
+library(topicmodels)
+library(lda)
+library(ldatuning)
+library(glue)
+# from tutorial packages
+library(DT)
+library(knitr) 
+library(kableExtra) 
+library(ggplot2)
+library(pals)
+library(SnowballC)
+library(flextable)
+library(tidytext)
+library(dplyr)
+library(reshape2)
+
+```
+
+::: {style="text-align: center;"}
+## Result 1: Trend – Is 4B a Real Thing?
+:::
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+newspaper <- read_csv("FullArticles_4.14.csv")
+names(newspaper)
+newspaper <- clean_names(newspaper)
+
+newspaper <- newspaper %>%
+  mutate(date = mdy(str_remove(published_date, " \\w+$")),
+         year = year(date)) %>%
+  filter(!str_detect(filename, "Preliminary Results")) %>%
+  filter(!str_detect(filename, "The State of Higher Education in 2025"))  %>%
+  filter(!str_detect(filename, "Seattle U Arts Faculty Grapple With Possible")) %>%
+  filter(!str_detect(filename, "How is Seattle U Protecting Non-Citizen Students")) %>%
+  filter(!str_detect(sentence, "The views expressed in any and all content distributed by Newstex"))  %>%
+  filter(!str_detect(sentence, "VIDEO CLIP"))
+
+newspaper %>%
+  distinct(filename) %>%
+  count()
+
+reddit <- read_csv("reddit51.csv")
+```
+
+### Trends of Newspaper
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+newspaper %>%
+  group_by(filename) %>%
+  slice_head(n = 1) %>%
+  ungroup() %>%
+  filter(year >= 2023 & year <= 2025) %>%
+  count(date) %>%
+  ggplot(aes(x = date, y = n)) +
+  geom_col(fill = "darkblue") +
+  labs(title = "Trends of 4B Movement Reports in North America",
+       subtitle = "Reports during 2023.1.1-2025.2.5: Source: NexisUni",
+       y = "Number of Reports",
+       x = "Dates") +
+  theme_minimal()
+
+```
+
+### Trends of Social Media
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+reddit %>%
+  group_by(full_text) %>%
+  slice_head(n = 1) %>%
+  ungroup() %>%
+  count(date) %>%
+  ggplot(aes(x = date, y = n)) +
+  geom_col(fill = "darkgreen") +
+  labs(title = "Trends of Discussions on 4BMovement Subreddit",
+       subtitle = "Posts and comments during 2025.4.1-2025.5.1. Source: Reddit",
+       y = "Number of Entries",
+       x = "Dates") +
+  theme_minimal()
+
+```
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+#### Summary of Trend
+
+First, this study examines the **trends in news coverage and online discussions** related to the 4B movement.
+
+Most of the **news articles** were published **during the presidential election period**, with about 5 to 15 articles each day during that time. Before and after the election, the 4B movement was rarely mentioned. This suggests that, in the eyes of mainstream media, 4B was seen as a fleeting reaction to the election or a debate topic between political parties, rather than a real or ongoing issue worthy of attention.
+
+In contrast, when we turn to **online discussions**, a different picture emerges. The 4Bmovement subreddit was created in 2023 and currently has around 24,000 members. In the past 30 days alone, there were 6,773 posts and comments. These discussions were **evenly distributed throughout the month**, with over 100 entries per day. This indicates that, in the English-speaking world, the 4B movement is not just a momentary reaction to presidential election. It is an ongoing and active discourse.
+:::
+
+::: {style="text-align: center;"}
+## Result 2: Bigrams & KWIC – Who or What Is the Subject of 4B?
+:::
+
+### Bigrams from Newspapers
+
+```{r include=FALSE}
+sentences <- newspaper %>%
+  mutate(doc_id = row_number()) %>%
+  select(doc_id, sentence, date) %>%
+  unnest_tokens(sentence, sentence, token = "sentences") %>%
+  mutate(sentence_id = row_number())  
+
+bigrams <- sentences %>%
+  unnest_tokens(bigram, sentence, token="ngrams", n=2) 
+
+#stop words.
+
+bigrams1 <- bigrams %>%
+  separate(bigram, into = c("word1", "word2"), sep = " ") %>%
+  filter(!word1 %in% stop_words$word,
+         !word2 %in% stop_words$word,
+         !is.na(word1), !is.na(word2)) %>%
+  mutate(bigram = paste(word1, word2, sep = " "))
+
+bigram_news <- bigrams1 %>%
+  count(word1, word2, sort = TRUE)
+
+bigram2 <- bigram_news %>%
+  unite("bigram", word1, word2, sep = " ") %>%  
+  arrange(desc(n)) %>%
+  slice_head(n = 20)
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+
+ggplot(bigram2, aes(x = fct_reorder(bigram, n), y = n)) +
+  geom_col(fill = "darkblue") +
+  coord_flip() +
+  labs(
+    title = "Top 20 Most Frequent Bigrams in 4BMovement Reports",
+    x = "Bigram",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+
+```
+
+### Bigrams from Social Media
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+
+bad_encoding <- !stri_enc_isutf8(reddit$full_text)
+which(bad_encoding)
+#reddit %>%
+#  slice(c(15, 22, 27, 38)) %>%
+#  pull(full_text)
+
+reddit <- reddit %>%
+  mutate(
+    full_text = stri_enc_toutf8(full_text),
+    full_text = stri_replace_all_regex(full_text, "[\\x00-\\x1F\\x7F]", "") 
+  )
+
+sentences <- reddit %>%
+  mutate(doc_id = row_number()) %>%
+  select(doc_id, full_text, date) %>%
+  unnest_tokens(sentence, full_text, token = "sentences") %>%
+  mutate(sentence_id = row_number())  
+
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+bigrams <- sentences %>%
+  unnest_tokens(bigram, sentence, token="ngrams", n=2) 
+
+#stop words.
+
+bigrams1 <- bigrams %>%
+  separate(bigram, into = c("word1", "word2"), sep = " ") %>%
+  filter(!word1 %in% stop_words$word,
+         !word2 %in% stop_words$word,
+         !is.na(word1), !is.na(word2)) %>%
+  mutate(bigram = paste(word1, word2, sep = " "))
+
+bigram_red <- bigrams1 %>%
+  count(word1, word2, sort = TRUE)
+
+bigram2 <- bigram_red %>%
+  unite("bigram", word1, word2, sep = " ") %>%
+  filter(bigram != "https www.reddit.com") %>%
+  arrange(desc(n)) %>%
+  slice_head(n = 20)
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=TRUE}
+
+ggplot(bigram2, aes(x = fct_reorder(bigram, n), y = n)) +
+  geom_col(fill = "darkgreen") +
+  coord_flip() +
+  labs(
+    title = "Top 20 Most Frequent Bigrams in 4BMovement Subreddit",
+    x = "Bigram",
+    y = "Frequency"
+  ) +
+  theme_minimal()
+
+```
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+#### Summary of Bigrams
+
+Here, I examined the most frequently occurring bigrams in both news articles and online discussions. After removing meaningless or irrelevant phrases such as “video clip” and “http www.reddit.com,” I listed the top 20 most common bigrams in each dataset.
+
+In the news articles, most of the top bigrams were related to the **4B movement** itself, its **social context** (such as its origin in South Korea), and various **political figures or events** in the US.
+
+In online discussions, the most common bigrams focused on **men, women, friends, and relationships**, as well as phrases that criticized patriarchy and heteronormative norms, such as **male-centered, hate women, and internalized misogyny**.
+
+These bigrams help reveal the main subjects of the reports and discussions. To further understand the specific meanings and contexts of these terms, I next use **KWIC analysis** to closely examine what adjectives are associated with those subjects.
+:::
+
+### KWIC with Newspapers
+
+#### Word Cloud for 4B movement
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+my_corpus <- corpus(newspaper, text_field = "sentence")
+my_tokens <- tokens(my_corpus)
+
+kwic <- kwic(my_tokens, pattern = phrase(c("4B is", "4B movement is")),  window = 5, valuetype = "fixed")
+
+context <- paste(kwic$pre, kwic$post)
+context_df <- data.frame(text = context)
+
+tokens <- context_df %>%
+  unnest_tokens(word, text) %>%
+  anti_join(get_stopwords(), by = "word")
+
+word <- tokens %>%
+  count(word, sort = TRUE)
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+wordcloud(words = word$word, 
+          freq = word$n, 
+          max.words = 100, 
+          colors = brewer.pal(8, "Dark2"),
+          scale = c(5, 0.3))
+```
+
+#### Word Cloud for Donald Trump
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+my_corpus <- corpus(newspaper, text_field = "sentence")
+my_tokens <- tokens(my_corpus)
+
+kwic <- kwic(my_tokens, pattern = phrase(c("Donald Trump is", "Trump is")), window = 5, valuetype = "fixed")
+
+context <- paste(kwic$pre, kwic$post)
+context_df <- data.frame(text = context)
+
+tokens <- context_df %>%
+  unnest_tokens(word, text) %>%
+  anti_join(get_stopwords(), by = "word")
+
+word <- tokens %>%
+  count(word, sort = TRUE)
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+wordcloud(words = word$word, 
+          freq = word$n, 
+          max.words = 100, 
+          colors = brewer.pal(8, "Dark2"),
+          scale = c(5, 0.3))
+```
+
+### KWIC with Reddits
+
+#### Word Cloud for Men
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+my_corpus <- corpus(reddit, text_field = "full_text")
+my_tokens <- tokens(my_corpus)
+
+kwic <- kwic(my_tokens, pattern = phrase(c("man is", "men are", "male is")), window = 5, valuetype = "fixed")
+
+context <- paste(kwic$pre, kwic$post)
+context_df <- data.frame(text = context)
+
+tokens <- context_df %>%
+  unnest_tokens(word, text) %>%
+  anti_join(get_stopwords(), by = "word")
+
+word <- tokens %>%
+  count(word, sort = TRUE)
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+wordcloud(words = word$word, 
+          freq = word$n, 
+          max.words = 100, 
+                    colors = brewer.pal(8, "Dark2"),
+          scale = c(5, 0.3))
+```
+
+#### Word Cloud for Relationships & Marriage
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+my_corpus <- corpus(reddit, text_field = "full_text")
+my_tokens <- tokens(my_corpus)
+
+kwic <- kwic(my_tokens, pattern = phrase(c("marriage is", "relationships are", "romantic relationships")), window = 5, valuetype = "fixed")
+
+context <- paste(kwic$pre, kwic$post)
+context_df <- data.frame(text = context)
+
+tokens <- context_df %>%
+  unnest_tokens(word, text) %>%
+  anti_join(get_stopwords(), by = "word")
+
+word <- tokens %>%
+  count(word, sort = TRUE)
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+wordcloud(words = word$word, 
+          freq = word$n, 
+          max.words = 100, 
+          colors = brewer.pal(8, "Dark2"),
+          scale = c(5, 0.3))
+```
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+#### Summary of KWIC
+
+Based on the top 20 bigrams from newspaper reports, the most common subjects are the “4B movement” and “Donald Trump.” I used KWIC analysis to examine the adjectives surrounding these terms. The results show that 4B-related news often mentions **Trump’s return** to the presidency, and the **4B movement** is frequently described as **feminist and extreme**.
+
+In Reddit discussions, the most frequent bigrams center around “men” and “relationships.” KWIC analysis reveals that **men are often portrayed negatively**, with adjectives like desperate, uncomfortable and violent. Meanwhile, **marriage and romantic relationships**, especially heterosexual ones, are frequently framed as a **trap** or as **unimportant**.
+:::
+
+::: {style="text-align: center;"}
+## Result 3: Sentiment Analysis - How Does 4B Feel About Sex, Romance, and Men?
+:::
+
+#### Sentiment Analysis for Newspaper
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+sentence <- str_replace_all(newspaper$sentence, "- ", "")
+sentence_tk <- tibble(sentence,)
+
+sentence_tokenized <- sentence_tk %>%
+  unnest_tokens(word,sentence)
+
+sentence_tokenized
+
+stopwords <- stop_words
+stopwords
+
+stopwords |> 
+  count(lexicon)
+
+data(stop_words)
+
+sentence_tokenized <- sentence_tokenized %>%
+  anti_join(stop_words, by = c("word" = "word")) %>%
+  filter(word != "temp_file") %>%
+  filter(word != "stories_corpus") %>%
+  filter(!grepl('[0-9]', word))
+
+
+# cite this lexicon
+#install.packages("textdata")
+nrc_sentiments <- get_sentiments("nrc")
+afinn_sentiments <- get_sentiments("afinn")
+
+nrc_sentiments %>%
+  count(sentiment, sort = TRUE)
+
+sentiments_all <- sentence_tokenized %>%
+  inner_join(nrc_sentiments, by = "word")  
+
+sentence_tokenized %>%
+  inner_join(nrc_sentiments) %>%
+  count(word, sort = TRUE)
+
+sentiments_all %>%
+  count(sentiment, sort = TRUE)
+
+over_sen <-sentiments_all %>%
+  count(sentiment, sort = TRUE)
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+blue_palette <- c(
+  "anger" = "#1565c0",
+  "anticipation" = "#1e88e5",
+  "disgust" = "#42a5f5",
+  "fear" = "#0d47a1",
+  "joy" = "#64b5f6",
+  "negative" = "#1976d2",
+  "positive" = "#2196f3",
+  "sadness" = "#5c6bc0",
+  "surprise" = "#90caf9",
+  "trust" = "#82b1ff"
+)
+
+ggplot(over_sen, aes(x = reorder(sentiment,n), y = n, fill = sentiment)) +
+  geom_col(show.legend = FALSE) +
+    scale_fill_manual(values = blue_palette) +
+  labs(title = "NRC Sentiment Analysis for 4B Movements Reports",
+       x = "Sentiment",
+       y = NULL)
+
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+sentiments_all %>%
+  count(sentiment, word) %>%
+  group_by(sentiment) %>%
+  slice_max(n, n = 10) %>%  
+  ungroup() %>%
+  mutate(word = reorder_within(word, n, sentiment)) %>%  
+  ggplot(aes(n, word, fill = sentiment)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~sentiment, scales = "free_y") +  
+  scale_y_reordered() + 
+  scale_fill_manual(values = blue_palette) +
+  labs(x = "Contribution to sentiment - Newspaper Report",
+       y = NULL)
+```
+
+#### Sentiment Analysis for Reddit Discussions
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+sentence <- str_replace_all(reddit$full_text, "- ", "")
+sentence_tk <- tibble(sentence,)
+
+sentence_tokenized <- sentence_tk %>%
+  unnest_tokens(word,sentence)
+
+sentence_tokenized
+
+stopwords <- stop_words
+stopwords
+
+stopwords |> 
+  count(lexicon)
+
+data(stop_words)
+
+sentence_tokenized <- sentence_tokenized %>%
+  anti_join(stop_words, by = c("word" = "word")) %>%
+  filter(word != "temp_file") %>%
+  filter(word != "stories_corpus") %>%
+  filter(!grepl('[0-9]', word))
+
+# cite this lexicon
+#install.packages("textdata")
+nrc_sentiments <- get_sentiments("nrc")
+afinn_sentiments <- get_sentiments("afinn")
+
+nrc_sentiments %>%
+  count(sentiment, sort = TRUE)
+
+sentiments_all <- sentence_tokenized %>%
+  inner_join(nrc_sentiments, by = "word")  
+
+sentence_tokenized %>%
+  inner_join(nrc_sentiments) %>%
+  count(word, sort = TRUE)
+
+sentiments_all %>%
+  count(sentiment, sort = TRUE)
+
+over_sen <-sentiments_all %>%
+  count(sentiment, sort = TRUE)
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+green_palette <- c(
+  "anger" = "#2e7d32",  
+  "anticipation" = "#43a047", 
+  "disgust" = "#388e3c",  
+  "fear" = "#1b5e20",  
+  "joy" = "#66bb6a",    
+  "negative" = "#33691e",
+  "positive" = "#81c784", 
+  "sadness" = "#4caf50",
+  "surprise" = "#9ccc65",
+  "trust" = "#a5d6a7"     
+)
+
+ggplot(over_sen, aes(x = reorder(sentiment,n), y = n, fill = sentiment)) +
+  geom_col(show.legend = FALSE) +
+      scale_fill_manual(values = green_palette) +
+  labs(title = "NRC Sentiment Analysis for 4B Movements Subreddit Discussions",
+       x = "Sentiment",
+       y = NULL)
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+sentiments_all %>%
+  count(sentiment, word) %>%
+  group_by(sentiment) %>%
+  slice_max(n, n = 10) %>%  
+  ungroup() %>%
+  mutate(word = reorder_within(word, n, sentiment)) %>%  
+  ggplot(aes(n, word, fill = sentiment)) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~sentiment, scales = "free_y") +  
+  scale_fill_manual(values = green_palette) +
+  scale_y_reordered() + 
+  labs(x = "Contribution to sentiment - Reddit Discussions",
+       y = NULL)
+```
+
+#### Examine the positive sentiment
+
+##### Word Cloud for Sex in Newspapers
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+my_corpus <- corpus(newspaper, text_field = "sentence")
+my_tokens <- tokens(my_corpus)
+
+kwic <- kwic(my_tokens, pattern = phrase(c("sex", "sexual")), window = 5, valuetype = "fixed")
+
+context <- paste(kwic$pre, kwic$post)
+context_df <- data.frame(text = context)
+
+tokens <- context_df %>%
+  unnest_tokens(word, text) %>%
+  anti_join(get_stopwords(), by = "word")
+
+word <- tokens %>%
+  count(word, sort = TRUE)
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+nrc_posneg <- get_sentiments("nrc") %>%
+  filter(sentiment %in% c("positive", "negative")) %>%
+  distinct(word, sentiment)
+
+word_sentiment <- word %>%
+  inner_join(nrc_posneg, by = "word") %>%
+  count(word, sentiment, wt = n, sort = TRUE)
+
+sentiment_matrix <- acast(word_sentiment, word ~ sentiment, value.var = "n", fill = 0)
+
+comparison.cloud(sentiment_matrix,
+                 colors = c("blue", "darkblue"), 
+                 max.words = 100,
+                 scale = c(3, 0.5),
+                 random.order = FALSE,
+                 title.size = 1.5)
+```
+
+##### Word Cloud for Sex in Reddit
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+my_corpus <- corpus(reddit, text_field = "full_text")
+my_tokens <- tokens(my_corpus)
+
+kwic <- kwic(my_tokens, pattern = phrase(c("sex","sexual")), window = 5, valuetype = "fixed")
+
+context <- paste(kwic$pre, kwic$post)
+context_df <- data.frame(text = context)
+
+tokens <- context_df %>%
+  unnest_tokens(word, text) %>%
+  anti_join(get_stopwords(), by = "word")
+
+word <- tokens %>%
+  count(word, sort = TRUE)
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+nrc_posneg <- get_sentiments("nrc") %>%
+  filter(sentiment %in% c("positive", "negative")) %>%
+  distinct(word, sentiment)
+
+word_sentiment <- word %>%
+  inner_join(nrc_posneg, by = "word") %>%
+  count(word, sentiment, wt = n, sort = TRUE)
+
+sentiment_matrix <- acast(word_sentiment, word ~ sentiment, value.var = "n", fill = 0)
+
+comparison.cloud(sentiment_matrix,
+                 colors = c("darkgreen", "#81c784"), 
+                 max.words = 100,
+                 scale = c(3, 0.5),
+                 random.order = FALSE,
+                 title.size = 1.5)
+```
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+#### Summary of the positive sentiment analysis
+
+Both the sentiment analysis of news reports and online discussions show that **positive is the most common sentiment**, with trust and anticipation as the leading sub-sentiments. For each of these positive sentiments, **sex** emerges as the most contributing word. This reflects that in the NRC lexicon, sex is categorized as a positive term, associated with joy, trust, and anticipation.
+
+However, when I actually read the original online discussions, I noticed that sex was often not discussed in a positive way by 4B participants. This made me question **how accurately** the positive sentiment analysis captures the tone and meaning of these discussions and reports.
+
+To explore this further, I used KWIC and generated two word clouds to examine **what kinds of words typically appear in the context of sex**.
+
+Based on the two sentiment word clouds, it’s clear that sex is definitely not being discussed in a genuinely positive way.
+
+In newspaper articles, discussions of sex often appear alongside terms like **violence, assault, abuse, and rape**. This may reflect one of the core reasons why 4B participants reject sex with men. Another commonly appearing phrase is **sexual strike**, which reflects how the 4B movement was portrayed by American media.
+
+In online discussions, leading words include **humiliating and degrading**, reflecting how 4B participants perceive heterosexual sex. Other frequently co-occurring words are **abuse, painful, porn, and assault**, which also help explain why they view sex in this way.
+
+In conclusion, I believe it’s fair to say that the sentiment analysis **overestimates the positivity** in both the articles and the online discussions.
+:::
+
+#### Examine the negative sentiment
+
+##### Quotes from Reddit: violence and hate
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+my_corpus <- corpus(reddit, text_field = "full_text")
+my_tokens <- tokens(my_corpus)
+
+kwic <- kwic(my_tokens, pattern = phrase(c("violence", "violent", "hate")), window = 10, valuetype = "fixed")  %>% 
+  as.data.frame()
+
+kwic %>%
+  slice_sample(n = 5)
+
+```
+
+::: {style="font-size:16px; line-height:1.8; margin-top:10px;"}
+<p style="color:#D2691E; text-align:center;">
+
+“ I don’t hate men the same way men hate women. ”
+
+</p>
+
+<p style="color:#4682B4; text-align:center;">
+
+“ When women say they hate men, they want nothing to do with them. ”
+
+</p>
+
+<p style="color:#8B008B; text-align:center;">
+
+“ What you’re describing isn’t the hatred of men but the violence and sexism you have received from men. ”
+
+</p>
+
+<p style="color:#2E8B57; text-align:center;">
+
+“ A world where we are never truly safe from male violence. ”
+
+</p>
+
+<p style="color:#B22222; text-align:center;">
+
+“ Decentering them does not exclude us from their violence. We need to keep ourselves safe. ”
+
+</p>
+:::
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+#### Summary of the negative sentiment analysis
+
+For the negative sentiment analysis, the most common words in newspapers are **hate, violence, abuse, abortion, murder, and strike**. In Reddit posts, the top negative words include **hate, abuse, violence, and porn**.
+
+My next step was to identify whether these words actually represent negative sentiment in context. To do this, I selected a few sentences that included the words **hate or violence**.
+
+These sentences express women’s negative emotions toward men, while also providing context for those feelings, that is, the experience of violence and harm.
+
+Second, 4B participants seem to try to redefine the concept of hate. They view men’s hatred of women as more active, violent, and malicious, while women’s hatred of men as a reaction and an expression of indifference or emotional detachment.
+
+Overall, based on my observations, the negative sentiment analysis seems more accurate in capturing the tone of these discussions. Although the original analysis identified positive sentiment, especially trust and anticipation, as the most common, my further investigation suggests that negative emotions, particularly fear and anger, may actually be more dominant.
+:::
+
+What is the final takeaway for sentiment analysis?
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+#### Summary of Sentiment Analysis
+
+I believe the **inaccuracy of sentiment analysis** in this case actually reflects a core feature of the 4B movement, that is, its emphasis on **deconstructing and redefining dominant social and gender norms**.
+
+In traditional patriarchal and heteronormative cultures, **marriage, romantic relationships, and sex** are typically seen as **desirable and normative**. **Men** are viewed as the **stronger and superior** gender, both socially and relationally, and often perceived by women as **cooperative and attractive**.
+
+However, within 4B discourse, these ideas are turned upside down. **Sex**, especially heterosexual sex, is seen as something that primarily serves men, while being **degrading** and frequently associated with **violence** for women. **Marriage and romance** are portrayed as **unimportant, deceptive, or as symbols of patriarchy**, representing the exploitation and oppression of women. **Men**, in this discourse, are often associated with **violence, danger, and unattractiveness**, reflecting a kind of **gender separatism**.
+:::
+
+::: {style="text-align: center;"}
+## Result 4: Topic Modeling – What Are the Main Topics of 4B?
+:::
+
+#### Topic model for Newspaper Reports
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+textdata <- newspaper %>%
+  mutate(doc_id = row_number()) %>%
+  select(doc_id, sentence) %>%
+  rename(text = sentence) %>%
+  as.data.frame()
+
+english_stopwords <- readLines("https://slcladal.github.io/resources/stopwords_en.txt", encoding = "UTF-8")
+
+corpus <- Corpus(DataframeSource(textdata))
+
+corpus <- corpus %>%
+  tm_map(content_transformer(tolower)) %>%
+  tm_map(removeWords, english_stopwords) %>%
+  tm_map(removePunctuation, preserve_intra_word_dashes = TRUE) %>%
+  tm_map(stemDocument, language = "en") %>%
+  tm_map(stripWhitespace)
+
+minimumFrequency <- 5
+DTM <- DocumentTermMatrix(corpus, control = list(bounds = list(global = c(minimumFrequency, Inf))))
+
+sel_idx <- slam::row_sums(DTM) > 0
+DTM <- DTM[sel_idx, ]
+textdata <- textdata[sel_idx, ]
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+K <- 5
+set.seed(8888)
+
+topicModel <- LDA(DTM, k = K, method = "Gibbs",
+                  control = list(iter = 500, verbose = 25, alpha = 0.2))
+
+tmResult <- posterior(topicModel)
+theta <- tmResult$topics
+beta <- tmResult$terms
+
+topicNames <- apply(terms(topicModel, 20), 2, paste, collapse = " ")
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+topics <- tibble(topic = 1:K, top_words = topicNames)
+print(topics)
+```
+
+##### Quote from Topic 1: Trump & Politics
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+theta_df <- as.data.frame(theta) %>%
+  rownames_to_column(var = "doc_id") %>%  
+  mutate(doc_id = as.integer(doc_id))  
+
+topic_num <- 1
+topic_col <- as.character(topic_num)
+
+topic1 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#1565c0; padding: 10px;">
+ {topic1$text[1]}
+</div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 2: 4B Origins
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 2
+topic_col <- as.character(topic_num)
+
+topic2 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#1e88e5; padding: 10px;"> {topic2$text[1]} </div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 3: Other Contexts
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 3
+topic_col <- as.character(topic_num)
+
+topic3 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#90caf9; padding: 10px;">
+ {topic3$text[1]}
+</div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 4: 4B in US Online
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 4
+topic_col <- as.character(topic_num)
+
+topic4 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#0d47a1; padding: 10px;">
+ {topic4$text[1]}
+</div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 5: Abortion & Politics
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 5
+topic_col <- as.character(topic_num)
+
+topic5 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color: #0088cc; padding: 10px;">
+ {topic5$text[3]}
+</div>')
+
+cat(highlighted_quote)
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+top_terms <- tidy(topicModel, matrix = "beta") %>%
+  group_by(topic) %>%
+  slice_max(beta, n = 10) %>%
+  ungroup() %>%
+  mutate(term = reorder_within(term, beta, topic))
+
+topic_labels <- tibble(
+  topic = 1:5,
+  topic_name = c(
+    "Trump & Politics ",
+    "4B Origins",
+    "Other Contexts",
+    "4B in US Online",
+    "Abortion & Politics"
+  )
+)
+
+top_terms <- top_terms %>%
+  left_join(topic_labels, by = "topic")
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+theta_df <- as.data.frame(theta) %>% 
+  tibble::rownames_to_column(var = "doc_id")
+
+topic_prop <- theta_df %>% 
+  select(-doc_id) %>%             
+  summarise(across(everything(), mean)) %>% 
+  pivot_longer(cols = everything(),
+               names_to = "topic",
+               values_to = "proportion") %>% 
+  mutate(topic = as.integer(topic)) %>%     
+  left_join(topic_labels, by = "topic")   
+
+ggplot(topic_prop,
+       aes(x = reorder(topic_name, proportion),
+           y = proportion)) +
+  geom_col(fill = "darkblue") +
+  coord_flip() +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  labs(title = "4B Topics in Newspaper Reports",
+       x = NULL, y = "Proportion of Corpus") +
+  theme_minimal(base_size = 13)
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+blue_palette <- c(
+  "1" = "#1565c0",
+  "2" = "#1e88e5",
+  "3" = "#42a5f5",
+  "4" = "#0d47a1",
+  "5" = "#82b1ff"
+)
+
+
+ggplot(top_terms, aes(x = beta, y = term, fill = factor(topic))) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~ topic_name, scales = "free") +
+  scale_y_reordered() +
+  scale_fill_manual(values = blue_palette) +
+  labs(title = "Top Terms per Topic - Newspeper Report",
+       y = NULL) +
+  theme(
+    strip.text = element_text(size = 6, face = "bold"), 
+    axis.text.y = element_text(size = 6),              
+    axis.text.x = element_text(size = 6),                
+    plot.title = element_text(hjust = 0.5, size = 12, face = "bold")
+  )
+```
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+##### Summary of Topic Modeling on Newspaper Report of the 4B Movement
+
+In analyzing U.S. media coverage of the 4B movement, I tested models with 4 to 7 topics and ultimately selected the **5-topic** version.
+
+First, some news articles mention the 4B movement as a **side example** in the context of **presidential election debates**, rather than engaging with it in depth. 1) In Democratic discourse, 4B is often connected to **abortion rights**. 2) In contrast, Republican commentary tends to **mock or dismiss** the movement. For example, one commentator said: “I still can’t get over the 4B movement… women that are cutting their hair and putting it on social media… pledging to never have sex with their husband… divorcing their husbands if they voted for Donald Trump…”
+
+In articles **focused specifically on the 4B movement**, 1) one theme highlights its **origins in South Korea**, where it emerged as a response to deeply rooted patriarchy and gender-based violence, including hate crimes against women in public spaces. 2) Another theme centers on **American 4B participants**, who are often active on platforms like TikTok and whose involvement is closely tied to Trump's presidential election.
+
+Overall, U.S. media coverage of the 4B movement is highly related to its political background.
+:::
+
+#### Topic model for Reddit Discussions
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+textdata <- reddit %>%
+  mutate(doc_id = row_number()) %>%
+  select(doc_id, full_text) %>%
+  rename(text = full_text) %>%
+  as.data.frame()
+
+english_stopwords <- readLines("https://slcladal.github.io/resources/stopwords_en.txt", encoding = "UTF-8")
+
+corpus <- Corpus(DataframeSource(textdata))
+
+corpus <- corpus %>%
+  tm_map(content_transformer(tolower)) %>%
+  tm_map(removeWords, english_stopwords) %>%
+  tm_map(removePunctuation, preserve_intra_word_dashes = TRUE) %>%
+  tm_map(stemDocument, language = "en") %>%
+  tm_map(stripWhitespace)
+
+minimumFrequency <- 5
+DTM <- DocumentTermMatrix(corpus, control = list(bounds = list(global = c(minimumFrequency, Inf))))
+
+sel_idx <- slam::row_sums(DTM) > 0
+DTM <- DTM[sel_idx, ]
+textdata <- textdata[sel_idx, ]
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+K <- 10
+set.seed(9999)
+
+topicModel <- LDA(DTM, k = K, method = "Gibbs",
+                  control = list(iter = 500, verbose = 25, alpha = 0.2))
+
+tmResult <- posterior(topicModel)
+theta <- tmResult$topics
+beta <- tmResult$terms
+
+topicNames <- apply(terms(topicModel, 10), 2, paste, collapse = " ")
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+topics <- tibble(topic = 1:K, top_words = topicNames)
+print(topics)
+```
+
+##### Quote from Topic 1: Patriarchal Family & Marriage
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+theta_df <- as.data.frame(theta) %>%
+  rownames_to_column(var = "doc_id") %>%  
+  mutate(doc_id = as.integer(doc_id))  
+
+topic_num <- 1
+topic_col <- as.character(topic_num)
+
+topic1 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#43a047; padding: 10px;"> {topic1$text[11]} </div>')
+
+cat(highlighted_quote)
+
+```
+
+##### Quote from Topic 2: Feminist Discourse
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 2
+topic_col <- as.character(topic_num)
+
+topic2 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#2e7d32; padding: 10px;"> {topic2$text[4]} </div>')
+
+cat(highlighted_quote)
+
+```
+
+##### Quote from Topic 3: Male Violence & Blame on Women
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 3
+topic_col <- as.character(topic_num)
+
+topic3 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#1b5e20; padding: 10px;"> {topic3$text[1]} </div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 4: Heterosexual Sex
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 4
+topic_col <- as.character(topic_num)
+
+topic4 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#4caf50; padding: 10px;"> {topic4$text[3]} </div>')
+
+cat(highlighted_quote)
+
+```
+
+##### Quote from Topic 5: Men Hygiene
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 5
+topic_col <- as.character(topic_num)
+
+topic5 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#66bb6a; padding: 10px;"> {topic5$text[3]} </div>')
+
+cat(highlighted_quote)
+
+```
+
+##### Quote from Topic 6: Romantic Fantasy & Male Desire
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 6
+topic_col <- as.character(topic_num)
+
+topic6 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#26a69a; padding: 10px;"> {topic6$text[1]} </div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 7: Harassment & De-Beautifying
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 7
+topic_col <- as.character(topic_num)
+
+topic7 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#9ccc65; padding: 10px;"> {topic7$text[3]} </div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 8: Friendship & Boundaries
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 8
+topic_col <- as.character(topic_num)
+
+topic8 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#388e3c; padding: 10px;"> {topic8$text[1]} </div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 9: Abusive Relationships
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 9
+topic_col <- as.character(topic_num)
+
+topic9 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#8bc34a; padding: 10px;"> {topic9$text[5]} </div>')
+
+cat(highlighted_quote)
+```
+
+##### Quote from Topic 10: Life Beyond Sex and Romance
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE, results='asis'}
+topic_num <- 10
+topic_col <- as.character(topic_num)
+
+topic10 <- theta_df %>%
+  rename(topic_score = !!topic_col) %>%
+  top_n(20, topic_score) %>%
+  arrange(desc(topic_score)) %>%
+  left_join(textdata, by = "doc_id") %>% 
+  select(doc_id, topic_score, text)
+
+highlighted_quote <- glue('<div style="color:#a5d6a7; padding: 10px;"> {topic10$text[10]} </div>')
+
+cat(highlighted_quote)
+```
+
+```{r message=FALSE, warning=FALSE, include=FALSE, paged.print=FALSE}
+top_terms <- tidy(topicModel, matrix = "beta") %>%
+  group_by(topic) %>%
+  slice_max(beta, n = 10) %>%
+  ungroup() %>%
+  mutate(term = reorder_within(term, beta, topic))
+
+topic_labels <- tibble(
+  topic = 1:10,
+  topic_name = c(
+    "Patriarchal Family & Marriage",
+    "Feminist Discourse",
+    "Male Violence & Blame Women",
+    "Heterosexual Sex",
+    "Men Hygiene",
+    "Romantic Fantasy & Male Desire",
+    "Harassment & De-Beautifying ",
+    "Friendship & Boundaries",
+    "Abusive Relationships",
+    "Life Beyond Sex & Romance"
+  )
+)
+
+top_terms <- top_terms %>%
+  left_join(topic_labels, by = "topic")
+
+
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+theta_df <- as.data.frame(theta) %>% 
+  tibble::rownames_to_column(var = "doc_id")
+
+topic_prop <- theta_df %>% 
+  select(-doc_id) %>%             
+  summarise(across(everything(), mean)) %>% 
+  pivot_longer(cols = everything(),
+               names_to = "topic",
+               values_to = "proportion") %>% 
+  mutate(topic = as.integer(topic)) %>%     
+  left_join(topic_labels, by = "topic")   
+
+ggplot(topic_prop,
+       aes(x = reorder(topic_name, proportion),
+           y = proportion)) +
+  geom_col(fill = "darkgreen") +
+  coord_flip() +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  labs(title = "4B Topics in Reddit Discussion",
+       x = NULL, y = "Proportion of Corpus") +
+  theme_minimal(base_size = 13)
+```
+
+```{r echo=FALSE, message=FALSE, warning=FALSE, paged.print=FALSE}
+green_palette <- c(
+  "1" = "#2e7d32",  
+  "2" = "#1b5e20",
+  "3" = "#388e3c",
+  "4" = "#43a047", 
+  "5" = "#4caf50", 
+  "6" = "#66bb6a", 
+  "7" = "#81c784",
+  "8" = "#a5d6a7", 
+  "9" = "lightgreen", 
+  "10" = "green"
+)
+
+
+ggplot(top_terms, aes(x = beta, y = term, fill = factor(topic))) +
+  geom_col(show.legend = FALSE) +
+  facet_wrap(~ topic_name, scales = "free", ncol = 4) +  
+  scale_y_reordered() +
+  labs(title = "Top Terms per Topic - Reddit Discussions",
+       y = NULL) +
+    scale_fill_manual(values = green_palette) +
+  theme(
+    strip.text = element_text(size = 6, face = "bold"), 
+    axis.text.y = element_text(size = 6),              
+    axis.text.x = element_text(size = 6),                
+    plot.title = element_text(hjust = 0.5, size = 12, face = "bold")
+  )
+```
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+##### Summary of Topic Modeling on Online Discussions of the 4B Movement
+
+In conducting the topic modeling, I explored models ranging from 5 to 10 topics. I ultimately chose to present the **10-topic** version, as I believe the online 4B movement contains rich and nuanced discussions that deserve a more detailed thematic breakdown.
+
+The **first** thematic cluster centers on **critiques of patriarchal culture**. The targets of criticism include: 1) **heterosexual sex**, especially acts like penetration and oral sex, which are viewed as inherently degrading to women; 2) **heterosexual relationships**, where women are fed idealized fantasies through media and fiction, while men often exhibit a contradictory mix of misogyny and desperate desire for women; 3) **marriage and family structures**, which expect women to sacrifice their own development to take on unpaid and devalued labor such as childbirth and housework; 4) **misogynistic cultural narratives**, which normalize male violence while blaming and shaming women for male's mistakes.
+
+In the **second** part, women share their **everyday experiences with men**, including: 1) **poor hygiene** and a lack of domestic responsibility in daily life; 2) **abusive relationships**, either personally or through friends. 3) and **harassment in public spaces**;
+
+Third, **friendship** emerges as a distinct theme. Many participants talk about having female friends who are stuck in toxic relationships but unwilling to leave. On one hand, they express the **emotional exhaustion** of constantly being expected to offer support, which leads to a strong need to set boundaries. On the other hand, they highlight the importance of investing in **friendships with shared values**.
+
+Finally, participants also shared their **lives that are not centered around sex or romantic relationships**. This includes: 1) **feminist reading and discussions**; 2) friendship, leisure, work, and **other aspects of everyday life**.
+
+In summary, news reports related to the 4B movement mainly focus on the political context in the United States as well as the origins of the movement and the profiles of its participants.
+
+In contrast, online discussions around 4B are more centered on critiques of patriarchy and its manifestations in sex, romantic relationships, marriage and family, and broader cultural norms. These discussions often stem from women’s negative experiences with men in daily life, intimate relationships, and public spaces. These discussions further reflect a desire to explore alternative ways of living that are not centered around sex or romantic love, and that are separated from men.
+:::
+
+::: {style="text-align: center;"}
+## Conclusion
+:::
+
+This project explored how the 4B movement is represented in mainstream media and discussed in online spaces. Using bigram analysis, sentiment analysis, and topic modeling, I addressed several key questions: Is the 4B movement a real phenomenon in the English-speaking world? What are its main subjects? How do participants feel about traditional notions of sex, romance, and men? And finally, what are the main topics of discussion?
+
+The findings highlight a striking contrast between institutional and grassroots narratives. In mainstream media, the 4B movement is largely depicted as a marginal and short-lived phenomenon, often tied to the presidential election cycle rather than recognized as a sustained or legitimate movement. Such reports tend to dismiss the 4B movement as extreme or reactionary, or use it as a tool in political debates, rather than taking its ideological stance seriously.
+
+In contrast, Reddit discussions reveal that the 4B movement operates as a dynamic and evolving discourse community in the English-speaking world. On one hand, participants deconstruct traditional cultural paradigms that are deeply rooted in patriarchal norm, includeing heterosexual romance, sex, and marriage. This deconstruction is grounded in widely shared personal and collective experiences of gender-based violence in both public and private life. On the other hand, participants attempt to redefine foundational concepts such as sex, men, romantic relationships, and marriage. The movement also imagines and builds a lifestylf that is not centered around sex or romantic relationships, but instead focused on friendship, women’s communities, hobbies, self-growth, and autonomy.
+
+Overall, I think the 4B movement shows how feminists are trying to break away from patriarchal and heteronormative norms in their personal lives and create new ways of living. While the movement is still relatively small in the English-speaking world, it may grow in the future, just as staying single or choosing not to have children has become a very common lifestyle among young people in China and South Korea.
+
+#### Limitation & Future Direction
+
+First, the dataset of online discussions only covers a short period (from April 1st to May 1st), which fails to capture the full picture of online 4B discussions. In future research, I plan to collect the complete posts and comments from the 4Bmovement subreddit and analyze the trends in topics and sentiments over time.
+
+Second, the current analysis is more empirical than theoretical. In the future, I aim to engage more deeply with feminist theory and employ the framework of counterpublics to better explain and interpret the findings.
+
+#### Acknowledgments
+
+First, I truly appreciate everything I’ve learned from this class, and I’m especially grateful for the support I received from Dr. Wells. This has been an amazing experience—super helpful, informative, insightful, and easy to follow. I’ve learned so much.
+
+Second, I want to thank my classmates for their thoughtful feedback and for generously sharing their code.
+
+Third, I used ChatGPT-4o to debug my codes.
+
+#### Reference
+
+Lee, J., & Jeong, E. (2021). The 4B movement: Envisioning a feminist future with/in a non-reproductive future in Korea. Journal of Gender Studies, 30(5), 633-644.

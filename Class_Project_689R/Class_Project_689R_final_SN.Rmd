@@ -1,0 +1,1238 @@
+---
+title: "Jour 689R Final Project"
+author: "Shahariar Nobel"
+date: "2026-12-05"
+format: html
+---
+
+<br>
+
+::: {style="text-align: center;"}
+### Covering the New Political Voices: A Computational Analysis of Political Social Media Influencers in U.S. News Coverage
+:::
+
+<br>
+
+Political social media influencers have become a new voice in U.S. politics and campaigning, occupying a nebulous space as both political actors and sources of political information within the hybrid media system (Chadwick, 2017; Riedl et al., 2023). Their growing political profile has drawn attention from U.S. news media. However, little is known about how U.S. news outlets represent these emerging actors or whether portrayals vary by outlet leaning.
+
+To address this, this study asks: *How do U.S. news outlets portray political social media influencers, and how does that portrayal differ by outlet political leaning?*
+
+**Data**
+
+The analysis is based on 1,500 English-language articles about political social media influencers (Jan. 1, 2025–Nov. 30, 2026), downloaded from Nexis Uni and filtered to U.S. outlets listed in the [AllSides Media Bias Chart](https://www.allsides.com/media-bias/media-bias-chart) (see, Appendix A). After removing duplicates, unmatched records, and articles about non-political influencers or non-U.S. politics by reading titles, the final corpus included 1,275 articles from 21 outlets.
+
+<br>
+
+```{r Load Libray}
+#| include: false
+### Load libraries
+#install.packages("udpipe")
+#install.packages("ellmer")
+library(tidyverse)
+library(tidytext)
+library(quanteda)
+library(readtext)
+library(udpipe)
+library(DT)
+library(ellmer)   
+library(glue)     
+```
+
+```{r include=FALSE}
+#| label: Load Corpus
+# Load the corpus
+library(readr)
+
+# Dropbox file link, ending in dl=1 so it downloads the CSV directly
+dropbox_url <- "https://www.dropbox.com/scl/fi/sc0qhzl8qtblkuost2zki/articles_df_SN.csv?rlkey=t7u7t9e17hfvsji1nvsijmh4j&st=nc5hk4w3&dl=1"
+
+# Allow up to 10 minutes for the large download (R's default is 60 seconds)
+options(timeout = 600)
+
+# Create a temporary path that won't touch the git project folder
+tmp <- tempfile(fileext = ".csv")
+
+# Download the file into the temporary space
+download.file(dropbox_url, destfile = tmp, mode = "wb")
+
+# Read the CSV into R
+articles_df <- read_csv(tmp)
+
+# Delete the temporary file (the data stays loaded in R's memory)
+unlink(tmp)
+
+# check
+articles_df |>
+  select(filename) |>
+  n_distinct()
+```
+
+```{r include=FALSE}
+#| label: Filter body text
+# Filter the body text only
+articles_df |>
+  mutate(sentence = str_squish(sentence)) |>
+  filter(sentence == "Body") |>
+  count()
+```
+
+```{r}
+#| include: false
+articles_body <- articles_df |>
+  mutate(sentence = str_squish(sentence)) |>       
+  group_by(filename) |>
+  mutate(
+    line       = row_number(),
+    # body starts after the "Body" line
+    body_start = which(sentence == "Body")[1],
+    # body ends at the first of these markers
+    body_end   = coalesce(which(str_detect(sentence, regex("^(Load-Date:|Classification|End of Document)", ignore_case = TRUE)))[1], n() + 1L)
+  ) |>
+  filter(line > body_start, line < body_end) |>
+  ungroup() |>
+  # drop blank rows
+  filter(!is.na(sentence), sentence != "") |>
+  select(-line, -body_start, -body_end)
+
+# check
+articles_body |>
+  select(filename) |>
+  n_distinct()
+```
+
+```{r}
+#| include: false
+# Housecleaning: remove articles that are not about political influencers
+# Group 1: entertainment, consumer, lifestyle and business stories
+# Group 2: lifestyle stories without a clear political focus
+# Group 3: stories about politics outside the United States
+nonpolitical <- c(
+  "A Preposterous, Overpriced, Beautiful Disaster of a Car.txt",
+  "'All We Wanted to Do Was Play Video Games'.txt",
+  "13 New Orleans influencers worth your time.txt",
+  "Livestreaming's next act goes far beyond gaming.txt",
+  "Philly , America's sportiest city, is having its biggest sports year yet.txt",
+  "True crime frenzy grows in Nancy Guthrie case.txt",
+  "Mattel sues D.C. podcaster _Coffee with Ken_ over doll-like name.txt",
+  "Higher earners are more likely to trust influencers, buy from them, and want their jobs.txt",
+  "Loose rules, big money_ Why Clavicular and other streamers are flocking to Kick.txt",
+  "What smart people are saying about Jensen's resurrection.txt",
+  "YouTube takes a podcast victory lap.txt",
+  "Kalshi says it's punishing its first insider trader_ a YouTube streamer's editor.txt",
+  "_The Handmaid's Tale_ had a remarkable ending - for real-world reasons.txt",
+  "Is  Superman  Really About The Middle East_ Blockbuster Ignites Online Debate.txt",
+  "Internet raises $130K for harassed Red Baron worker in viral video.txt",
+  "INSIDE MAIL_ All the gossip from the 'off the record' Midwinter Ball_ Baby bumps, souvenir-stealing.txt",
+  "Gen Zers Convinced They Can Predict a Recession—It's Not Going Well.txt",
+  "When Social Media Influencers Were Women _ Opinion.txt",
+  "An 'influencer' degree_ Colleges bet on content creator major as critics question its value.txt",
+  "Inside the investigation, seizure and death of Peanut the social media star squirrel.txt",
+  "Can YouTube Make Livestreaming Its Next Big Thing_.txt",
+  "A Sale Brings New-Media Tastemakers Into the Hollywood Fold.txt",
+  "The Publicist on Call for Controversy.txt",
+  "They’re Famous. They’re Everywhere. And They’re Fake.txt",
+  "TikTok U.txt",
+  "Jake Paul drops $39 million on Georgia ’s iconic Southlands ranch.txt",
+  "OnlyFans stars' images are being used to scam fans. It's putting them in danger.txt",
+  "TikTokers send users howling with owl impressions. See the trend.txt",
+  "AI-generated influencers are here. Can you tell who’s real_ _ The Excerpt.txt",
+  "Who trusts influencers_ These 4 stats reveal the state of creator marketing.txt",
+  "The Body-Positivity Movement Is Over.txt",
+  "What Was Clavicular_.txt",
+  "Handsome at Any Cost.txt",
+  "What to Know About the New Obsession With Testosterone.txt",
+  "Dry January Is Driving Me to Drink Tressie McMillan Cottom.txt",
+  "Ashley St. Clair Launches 'Bad Advice' Podcast, Says She's Being Evicted.txt",
+  "Russell Brand Is Charged With Additional Counts of Rape and Sexual Assault.txt",
+  "Russell Brand Pleads Not Guilty to Further Rape and Sexual Assault Charges.txt",
+  "Russell Brand Pleads Not Guilty to Rape and Sexual Assault Charges.txt",
+  "Japan 's new leader drums to relieve stress. She has many reasons to reach for her sticks.txt",
+  "Cypriot social media star Fidias will keep his European Parliament job after winning Cyprus seat.txt",
+  "Cheer Up, or Else_ China Cracks Down on the Haters and Cynics.txt",
+  "China Punishes ‘Excessively Pessimistic’ Social Media Users.txt",
+  "Russians Are Speaking Out, but Not About Ukraine.txt",
+  "France Says It Will Expel 12 Algerian Officials as Tensions Rise.txt",
+  "How ‘Stop the Steal’ Became a Protest Slogan in South Korea.txt",
+  "In South Korea , Fear, YouTube and Conspiracy Theories Kindle a Crisis.txt",
+  "Phones in Hand , India’s Young Protesters Blast Through Modi’s Media Control.txt",
+  "Why Is Everybody in Russia Talking About Victoria Bonya_.txt",
+  "Has Pedro Snchez's Luck Finally Run Out_.txt",
+  "Spanish Prime Minister in Ceuta After 50K Cross From Morocco in a Day; BTS Won't Submit Music for 20.txt"
+)
+
+articles_body <- articles_body |>
+  filter(!filename %in% nonpolitical)
+
+# check: should be 1,326 - 51 = 1,275 articles
+articles_body |>
+  select(filename) |>
+  n_distinct()
+```
+
+```{r}
+#| label: Meadia Leaning
+#| include: false
+# Media leaning
+# Left and Lean Left = Left; Center = Center; Lean Right and Right = Right.
+articles_body <- articles_body |>
+  mutate(media_leaning = case_when(
+    publication_4 %in% c(
+      "The New York Times",
+      "The Associated Press",
+      "USA Today Online",
+      "USA Today",
+      "CNN Transcripts",
+      "CNN Wire",
+      "Axios",
+      "Atlantic Online",
+      "The Nation Blogs",
+      "Business Insider",
+      "NBCNEWS.com",
+      "The New Yorker"
+    ) ~ "Left",
+
+    publication_4 %in% c(
+      "TheHill.com",
+      "The Hill",
+      "Newsweek.com",
+      "Reason (Magazine)",
+      "Forbes.com (Forbes, Incorporated)",
+      "The Christian Science Monitor"
+    ) ~ "Center",
+
+    publication_4 %in% c(
+      "Fox News",
+      "The Daily Caller",
+      "MailOnline",
+      "Just the News",
+      "RealClearPolitics",
+      "National Review"
+    ) ~ "Right"
+  ))
+
+# check
+articles_body |>
+  distinct(filename, .keep_all = TRUE) |>
+  count(publication_4, media_leaning) |>
+  arrange(media_leaning)
+
+# combine NexisUni sources from the same news outlet
+articles_body <- articles_body |>
+  mutate(outlet = case_when(
+    str_detect(publication_4, "CNN") ~ "CNN",
+    str_detect(publication_4, "USA Today") ~ "USA Today",
+    str_detect(publication_4, "Hill") ~ "The Hill",
+    TRUE ~ publication_4
+  ))
+
+# check
+articles_body |>
+  select(outlet) |>
+  n_distinct()
+```
+
+```{=html}
+<div style="min-height:670px" id="datawrapper-vis-wzFmO"><script type="text/javascript" defer src="https://datawrapper.dwcdn.net/wzFmO/embed.js" charset="utf-8" data-target="#datawrapper-vis-wzFmO"></script><noscript><img src="https://datawrapper.dwcdn.net/wzFmO/full.png" alt="Articles on political social media influencers by outlet and media leaning (Bar Chart)" /></noscript></div>
+```
+
+<br>
+
+The corpus is unevenly distributed by outlet leaning: 63% (800 articles) are from left-leaning outlets, 19% (244) from center outlets, and 18% (231) from right-leaning outlets. To account for group-size differences, comparisons use conditional proportions (Agresti, 2019), expressed as percentages of each leaning’s own total.
+
+<br>
+
+**RQ1: What labels and adjectives do U.S. news outlets use to describe political social media influencers, and how do these differ by outlet political leaning?**
+
+**Method**
+
+To address RQ1, I used keyword-in-context (KWIC) search to find mentions of ten influencer labels (e.g., influencer, content creator, podcaster, streamer, YouTuber), following the Nexis Uni search terms. After removing duplicates and transcript speaker labels, the analysis included 4,410 mentions. Each mention was grouped by label and by number (singular for an individual, plural for a group). To describe the context of coverage, I counted the most frequent two-word phrases (bigrams) in lines mentioning influencers, after removing stop words. To identify adjectives, I used dependency parsing (udpipe) to extract adjectives that directly modify influencer labels, removing generic terms such as "social," "online," and "political." All comparisons use shares within each media leaning.
+
+<br>
+
+::: {style="text-align: center;"}
+**Top Two-Word Phrases Around Influencer Mentions**
+:::
+
+```{r include=FALSE}
+#| label: Clean word structures
+# Clean up some common text structure issue
+# This structural cleaning follows the data cleaning code and bugs were fixed with the help of Claude (Anthropic)
+
+articles_body <- articles_body |>
+  mutate(sentence = str_replace_all(sentence, c(
+    "far-right" = "farright",
+    "Far-right" = "farright",
+    "far right" = "farright",
+    "far-left" = "farleft",
+    "Far-left" = "farleft",
+    "far left" = "farleft",
+    "right-wing" = "rightwing",
+    "Right-wing" = "rightwing",
+    "right wing" = "rightwing",
+    "RIGHT-WING" = "rightwing",
+    "left-wing" = "leftwing",
+    "Left-wing" = "leftwing",
+    "left wing" = "leftwing",
+    "LEFT-WING" = "leftwing",
+    "El-Sayed" = "ElSayed",
+    "El Sayed" = "ElSayed",
+    "EL-SAYED" = "ElSayed",
+    "El-sayed" = "ElSayed",
+    "el-Sayed" = "ElSayed",
+    "el Sayed" = "ElSayed",
+    "EL SAYED" = "ElSayed",
+    "President Donald Trump" = "Donald Trump",
+    "President Trump" = "Donald Trump",
+    "PODCAST HOST:" = ":"
+  )))
+```
+
+```{r}
+#| label: Create bigrams
+#| include: false
+# Create bigrams
+data(stop_words)
+
+# Bigrams only from lines that mention influencers
+bigrams <- articles_body  |> 
+  filter(str_detect(sentence, regex("influencer|content creator|podcaster|podcast host|youtuber|tiktoker|streamer|social media star|youtube star|tiktok star", ignore_case = TRUE)))  |> 
+  unnest_tokens(bigram, sentence, token = "ngrams", n = 2)
+
+# Filter out stop words
+
+bigrams1 <- bigrams |>
+  filter(!is.na(bigram)) |>
+  separate(bigram, c("word1", "word2"), sep = " ")
+
+bigrams_leaning <- bigrams1 |>
+  filter(!word1 %in% stop_words$word) |>
+  filter(!word2 %in% stop_words$word) |>
+  filter(!grepl('[0-9]', word1)) |>
+  filter(!grepl('[0-9]', word2)) |>
+  mutate(bigram = paste(word1, word2)) |>
+  # Clean the junk 
+  filter(!bigram %in% c(
+    "video clip",
+    "begin video",
+    "end video",
+    "commercial break",
+    "unidentified male",
+    "unidentified female",
+    "cnn anchor",
+    "fox news",
+    "news channel",
+    "getty images",
+    "contributed reporting",
+    "news weather",
+    "weather sports",
+    "streaming video",
+    "video head",
+    "newstex authoritative",
+    "authoritative content",
+    "o'sullivan voice",
+    "ford jr",
+    "news contributor",
+    "kevin corke",
+    "york times",
+    "streamer hasan",
+    "podcaster joe",
+    "media influencers",
+    "media influencer",
+    "president donald")) |>
+  count(media_leaning, bigram, sort = TRUE) |>
+  group_by(media_leaning) |>
+  # share of all bigrams within each leaning (pct_total)
+  mutate(pct_total = n / sum(n)) |>
+  slice_max(n, n = 20) |>
+  ungroup()
+```
+
+```{r}
+#| label: bigram by leanings
+#| echo: false
+bigrams_leaning |>
+  mutate(media_leaning = factor(media_leaning, levels = c("Left", "Center", "Right"))) |> # I used Claude to order the panels 
+  ggplot(aes(x = reorder_within(bigram, pct_total, media_leaning), y = pct_total, fill = media_leaning)) +
+  geom_col(show.legend = FALSE) +
+  scale_x_reordered() +
+  scale_y_continuous(breaks = c(0, 0.01, 0.02),
+                     labels = scales::percent_format(accuracy = 1)) +
+  scale_fill_manual(values = c("Left" = "#2166AC", "Center" = "#7B3294", "Right" = "#B2182B")) +
+  coord_flip() +
+  facet_wrap(~media_leaning, scales = "free_y") +
+  labs(
+    title = "Top Two-Word Phrases by Media Leaning",
+    subtitle = "Share of bigrams in lines mentioning influencers, within each leaning",
+    y = "Percent of bigrams",
+    x = "",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+<br>
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+**Summary of Top Two Word Phrases**
+
+Across all three groups, influencer terms most often referred to the White House and President Trump. Joe Rogan and Hasan Piker were the most-mentioned individuals, at similar levels in center and left-wing outlets; Piker dominated right-wing outlets.
+
+Center and left-wing outlets more often used right-wing labels, while right-wing outlets also used left-wing labels and referenced Abdul El-Sayed and his Michigan Senate campaign around influencer-related terms.
+:::
+
+<br>
+
+```{r include=FALSE}
+#| label: KWIC
+# Finding the Influencer Mentions
+
+# Keyword-in-context (KWIC)
+
+articles_body <- articles_body |>
+  mutate(unique_file_id = paste0(filename, "_", row_number()))
+
+my_corpus <- corpus(articles_body, text_field = "sentence",
+                    docid_field = "unique_file_id")
+
+my_tokens <- tokens(my_corpus)
+
+# Search terms follow the NexisUni search string
+influencer_kwic <- kwic(
+  my_tokens,
+  phrase(c(
+    "influencer*",
+    "content creator",
+    "content creators",
+    "podcaster*",
+    "podcast host",
+    "podcast hosts",
+    "youtuber*",
+    "tiktoker*",
+    "streamer*",
+    "social media star",
+    "social media stars",
+    "youtube star",
+    "youtube stars",
+    "tiktok star",
+    "tiktok stars"
+  )),
+  window = 50
+) |>
+  as.data.frame()
+
+# Link the results with the metadata
+influencer_kwic <- influencer_kwic |>
+  inner_join(articles_body |> select(unique_file_id, filename, outlet, media_leaning),
+             by = c("docname" = "unique_file_id"))
+
+# Remove duplicate KWIC results
+influencer_kwic_clean <- influencer_kwic |>
+  distinct(docname, from, to, pre, keyword, post, .keep_all = TRUE)
+
+labeljunk <- c("PODCAST HOST", "PODCASTER", "PODCASTERS", "INFLUENCER", "STREAMER",
+               "CONTENT CREATOR", "YOUTUBER", "YOUTUBE STAR")
+influencer_kwic_clean <- influencer_kwic_clean |>
+  filter(!keyword %in% labeljunk)
+
+# Label type: the same label in singular and plural (e.g., influencer / influencers)
+influencer_kwic_clean <- influencer_kwic_clean |>
+  mutate(label = case_when(
+    pattern == "influencer*" ~ "influencer",
+    pattern == "podcaster*" ~ "podcaster",
+    pattern == "streamer*" ~ "streamer",
+    pattern %in% c("content creator", "content creators") ~ "content creator",
+    pattern %in% c("podcast host", "podcast hosts") ~ "podcast host",
+    pattern == "youtuber*" ~ "youtuber",
+    pattern == "tiktoker*" ~ "tiktoker",
+    pattern %in% c("social media star", "social media stars") ~ "social media star",
+    pattern %in% c("youtube star", "youtube stars") ~ "youtube star",
+    pattern %in% c("tiktok star", "tiktok stars") ~ "tiktok star"
+  ))
+
+# Number: singular (an individual influencer) vs. plural (influencers as a group)
+influencer_kwic_clean <- influencer_kwic_clean |>
+  mutate(number = case_when(
+    str_detect(tolower(keyword), "influencers|podcasters|streamers|creators|hosts|youtubers|tiktokers|stars") ~ "plural",
+    TRUE ~ "singular"
+  ))
+
+# AI Disclosure: Claude (Anthropic) helped to adapt the class code for the metadata join, the duplicate removal, the speaker-label cleaning, and the label and number grouping for this case.
+
+# check
+nrow(influencer_kwic_clean)
+
+# check
+influencer_kwic_clean |>
+  count(label, number, sort = TRUE)
+
+# check: no ALL-CAPS speaker labels left
+influencer_kwic_clean |>
+  count(keyword, sort = TRUE)
+
+# Lines that mention influencers
+influencer_lines <- articles_body |>
+  filter(unique_file_id %in% influencer_kwic_clean$docname)
+
+# check
+nrow(influencer_lines)
+```
+
+```{r include=FALSE}
+#| label: Use of singular and plural influencer related labels
+# Share of all influencer mentions for each label, singular and plural
+# Number of influencer mentions for each label, singular and plural
+influencer_kwic_clean |>
+  count(label, number) |>
+  ggplot(aes(x = reorder(label, n), y = n, fill = number)) +
+  geom_col(position = "dodge") +
+  coord_flip() +
+  scale_fill_manual(values = c("singular" = "gray25", "plural" = "gray65")) +
+  labs(
+    title = "Labels for Political Influencers in News Coverage",
+    subtitle = paste0("Singular vs. plural influencer terms, number of mentions (n = ", nrow(influencer_kwic_clean), ")"),
+    y = "Number of Mentions",
+    x = "Label",
+    fill = "",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+```{=html}
+<div style="min-height:485px" id="datawrapper-vis-Av7tV"><script type="text/javascript" defer src="https://datawrapper.dwcdn.net/Av7tV/embed.js" charset="utf-8" data-target="#datawrapper-vis-Av7tV"></script><noscript><img src="https://datawrapper.dwcdn.net/Av7tV/full.png" alt="Influencer Labels: Individuals and Groups (Split Bars)" /></noscript></div>
+```
+
+<br>
+
+```{r}
+#| label: Labels and media leaning
+#| include: false
+# Labels by media leaning
+# Share of singular and plural influencer mentions within each media leaning
+influencer_kwic_clean |>
+  count(media_leaning, number) |>
+  group_by(media_leaning) |>
+  mutate(pct_total = n / sum(n)) |>
+  ungroup() |>
+  ggplot(aes(x = media_leaning, y = pct_total, fill = number)) +
+  geom_col(position = "dodge") +
+  scale_x_discrete(limits = c("Left", "Center", "Right")) +
+  scale_fill_manual(values = c("singular" = "gray25", "plural" = "gray65")) +
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Influencers as Individuals or as a Group, by Media Leaning",
+    subtitle = "Singular vs. plural influencer terms, share of each leaning's mentions",
+    y = "Share of Mentions",
+    x = "Media Political Leaning",
+    fill = "",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+
+```
+
+<br>
+
+::: {#datawrapper-vis-BGEPj style="min-height:388px"}
+```{=html}
+<script type="text/javascript" defer src="https://datawrapper.dwcdn.net/BGEPj/embed.js" charset="utf-8" data-target="#datawrapper-vis-BGEPj"></script>
+```
+
+<noscript><img src="https://datawrapper.dwcdn.net/BGEPj/full.png" alt="Influencers as individuals or as a group, by media leaning (Grouped Bars)"/></noscript>
+:::
+
+<br>
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+**Summary of the Labels Used**
+
+“Influencer” was the most common label, used in 55% of all mentions. Outlets often used “influencer” and “content creator” to describe groups. In contrast, they usually used platform- and format-related labels such as “streamer,” “podcast host,” “YouTuber,” and “podcaster” for named individuals. This pattern also varied by outlet leaning. Individual references made up 47.6% of mentions in left-leaning outlets and 65.5% in right-leaning outlets, with center outlets in between (55.8%). In other words, left-leaning coverage more often grouped influencers, while right-leaning coverage more often discussed individual influencers.
+:::
+
+<br>
+
+```{r include=FALSE}
+#| label: Adjective-noun parsing
+# Which Adjectives are mostly associated with those labels?
+udmodel <- udpipe_download_model(language = "english")
+udmodel <- udpipe_load_model(udmodel$file_model)
+
+annotated_text <- udpipe_annotate(udmodel,
+                                  x = influencer_lines$sentence,
+                                  doc_id = influencer_lines$unique_file_id,
+                                  parser = "default",
+                                  tagger = "default")
+annotated_df <- as.data.frame(annotated_text)
+
+adj_noun_pairs <- annotated_df |>
+  inner_join(
+    annotated_df |> select(doc_id, sentence_id, token, token_id, upos),
+    by = c("doc_id", "sentence_id", "head_token_id" = "token_id")
+  ) |>
+  # Filter for adjectives modifying nouns
+  filter(
+    dep_rel == "amod" &    # amod = adjectival modifier
+    upos.x == "ADJ" &      # first token is adjective
+    upos.y == "NOUN"       # head word is noun
+  ) |>
+  # Select and rename relevant columns
+  select(
+    article_id = doc_id,
+    sentence_id,
+    adjective = token.x,
+    noun = token.y
+  )
+
+# Keep Only adjectives that describe an influencer noun
+influencer_adj <- adj_noun_pairs |>
+  filter(str_detect(tolower(noun), "influencer|podcaster|streamer|youtuber|tiktoker|creator")) |>
+  mutate(adjective = tolower(adjective))
+# Cleaning
+adjjunk <- c("social", "content", "other", "online", "many", "political", "old", "several", "more", "most", "next", "digital", "live", "same", "comedian")
+influencer_adj <- influencer_adj |>
+  filter(!adjective %in% adjjunk)
+
+```
+
+```{r include=FALSE}
+# Count adjectives by media leaning
+influencer_adj_counts <- influencer_adj |>
+  inner_join(articles_body |> select(unique_file_id, filename, media_leaning),
+             by = c("article_id" = "unique_file_id")) |>
+  group_by(media_leaning, adjective) |>
+  summarise(
+    frequency = n(),
+    articles = n_distinct(filename),
+    .groups = "drop"
+  ) |>
+  arrange(desc(frequency))
+datatable(influencer_adj_counts,
+          caption = "Top adjectives describing political influencers by media leaning",
+          options = list(pageLength = 10))
+```
+
+```{r}
+#| echo: false
+# Top adjectives by media leaning
+influencer_adj_counts |>
+  group_by(media_leaning) |>
+  mutate(pct_total = frequency / sum(frequency)) |>
+  slice_max(frequency, n = 10) |>
+  ungroup() |>
+  mutate(media_leaning = factor(media_leaning, levels = c("Left", "Center", "Right"))) |>
+  ggplot(aes(x = reorder_within(adjective, pct_total, media_leaning), y = pct_total, fill = media_leaning)) +
+  geom_col(show.legend = FALSE) +
+  scale_x_reordered() +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  scale_fill_manual(values = c("Left" = "#2166AC", "Center" = "#7B3294", "Right" = "#B2182B")) +
+  coord_flip() +
+  facet_wrap(~media_leaning, scales = "free_y") +
+  labs(
+    title = "Top Adjectives Describing Political Influencers by Media Leaning",
+    subtitle = "Share of influencer adjectives within each leaning",
+    y = "Percent",
+    x = "",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+<br>
+
+```{r}
+#| echo: false
+# Count adjective-noun pairs
+
+adj_noun_counts <- influencer_adj |>
+  mutate(noun = tolower(noun)) |>
+  inner_join(articles_body |> select(unique_file_id, filename),
+             by = c("article_id" = "unique_file_id")) |>
+  group_by(adjective, noun) |>
+  summarise(
+    frequency = n(),
+    articles = n_distinct(filename),
+    .groups = "drop"
+  ) |>
+  arrange(desc(frequency))
+
+datatable(adj_noun_counts,
+          caption = "Top adjective-label pairs describing political influencers",
+          options = list(pageLength = 10))
+```
+
+<br>
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+**Summary of Adjectives Attached to Influencer Terms**
+
+Adjectives attached to influencers are mostly ideological, with some evaluative terms. Comparing shares within each leaning, “conservative” is the most frequent adjective in all three outlet groups, and it is especially dominant in center outlets (about 32% of influencer adjectives, compared with about 19% in left-leaning and 17% in right-leaning outlets). “Popular” is the second most common adjective in left-leaning and center outlets.
+
+Beyond these shared terms, left-leaning outlets more often use right-oriented labels such as “pro-Trump,” “far-right,” “MAGA,” and “rightwing,” while right-leaning outlets more often use left-oriented labels such as “far-left,” “radical,” and “liberal,” along with evaluative terms such as “controversial.” Center outlets combine both, with “far-right” and “rightwing” alongside “controversial,” “influential,” and “partisan.”
+:::
+
+<br>
+
+**RQ2: How often are political social media influencers represented as independent political actors, as actors working for others, as targets of others' actions, or only as mentioned, and does this differ by the political leaning of news outlets?**
+
+**Method**
+
+To address RQ2, I used gpt-5-nano through the ellmer package in R to classify a stratified random sample of 450 influencer mentions (150 per media leaning), using each keyword-in-context passage as the unit of analysis.
+
+Mentions were coded as independent, agent, target, or mentioned (see Appendix B). After refining the prompt on 20 pilot cases through iteration, I ran the final prompt twice on the pilot; the two runs agreed on 18 of 20 cases (90%). The remaining 430 mentions were then classified in batches of 50 using the final prompt.
+
+I hand-coded a random 10% of cases (45), using only the passages shown to the model; agreement with the model was 91.1% (41 agreed out of 45). Most errors involved influencers who were criticized or restricted by others but were not coded as targets, so the share of target roles may be underestimated.
+
+```{r}
+#| include: false
+#| eval: false
+usethis::edit_r_environ()
+```
+
+```{r include=FALSE}
+#| eval: false
+# Run once in the console; set eval=FALSE so knitting does not call the API again
+chat <- chat_openai(model="gpt-5-nano")
+chat$get_model()
+```
+
+```{r include=FALSE}
+#| eval: false
+# AI Disclosure: I used Claude (Anthropic) to adapt the class AI classifier code to influencer mentions,
+# draw a stratified random sample (slice_sample), and add the influencer term to each item.
+llm_mentions <- influencer_kwic_clean |>
+  mutate(mention_id = paste0("m", row_number())) |>
+  mutate(sentence = paste(pre, keyword, post)) |>
+  mutate(sentence = gsub("\n", " ", sentence)) |>
+  mutate(sentence = gsub("\\s+", " ", sentence))
+
+# Random sample of 150 mentions from each leaning, then shuffled so batches mix leanings
+set.seed(9161)
+llm_sample <- llm_mentions |>
+  group_by(media_leaning) |>
+  slice_sample(n = 150) |>
+  ungroup() |>
+  slice_sample(prop = 1)
+
+# Save the sample
+write.csv(llm_sample, "llm_sample_role.csv", row.names = FALSE)
+
+# Pilot: rows 1:20. After the pilot works, run in batches, 50 at once
+llm_text <- llm_sample |>
+  slice(401:450)
+
+# Prepare data with ids, the influencer term, and the passage
+mentions_for_analysis <- llm_text |>
+  select(mention_id, keyword, sentence) |>
+  mutate(article_data = paste("FILENAME:", mention_id, "\nTERM:", keyword, "\nCONTENT:", sentence))
+
+# Combine with clear separators
+combined_text_with_filenames <- paste(mentions_for_analysis$article_data,
+                                    collapse = "\n\n---ARTICLE SEPARATOR---\n\n")
+```
+
+```{r include=FALSE}
+# Process the response 
+process_llm_response_to_df <- function(response) {
+  # Extract lines
+  lines <- strsplit(response, "\n")[[1]]
+  # Remove markdown code block markers if present
+  lines <- lines[!grepl("^```", lines)]
+  # Initialize vectors for data
+  filenames <- c()
+  categories <- c()
+  # Flag to track if we're processing data (after header)
+  header_found <- FALSE
+  for (line in lines) {
+    # Skip empty lines
+    if (trimws(line) == "") next
+    # Skip row numbers or other artifacts (lines with asterisks)
+    if (grepl("\\*\\*", line)) next
+    # Check if this is the header line
+    if (grepl("filename,category", line, ignore.case = TRUE)) {
+      header_found <- TRUE
+      next
+    }
+    # Process data lines (only after header is found)
+    if (header_found) {
+      parts <- strsplit(line, ",")[[1]]
+      if (length(parts) >= 2) {
+        filenames <- c(filenames, parts[1])
+        categories <- c(categories, paste(parts[2:length(parts)], collapse=","))
+      }
+    }
+  }
+  # Create and return the dataframe
+  if (length(filenames) > 0) {
+    data.frame(
+      filename = filenames,
+      category = categories,
+      stringsAsFactors = FALSE
+    )
+  } else {
+    # Return empty dataframe with correct structure if no data found
+    data.frame(
+      filename = character(0),
+      category = character(0),
+      stringsAsFactors = FALSE
+    )
+  }
+}
+```
+
+```{r include=FALSE}
+#| eval: false
+# The AI prompt. Set eval=FALSE after running so knitting does not call the API.
+chat <- chat_openai(
+  model="gpt-5-nano",
+  system_prompt = "
+  You are an academic researcher performing content analysis on news passages about influencers.
+  Each item has a FILENAME, a TERM, and a CONTENT passage. Look only at the influencer or influencers named by TERM.
+  Analyze each item and classify it based on these criteria:
+1. If the influencer says, posts, comments, criticizes, questions, or expresses a view, or does something on their own, for themselves, classify it as 'independent'
+2. If the influencer works for, helps, promotes, supports, spreads the message of, or is paid by a party, candidate, campaign, government, or company, classify it as 'agent'
+3. If someone else does something to the influencer (criticizes, calls them dangerous or controversial, bans, attacks, threatens, sues, shoots, kills, distances from, refuses to work with), classify it as 'target'
+4. If none of the above applies, classify it as 'mentioned'
+Classify every item.
+  Return ONLY a CSV-formatted result with exactly two columns:
+  filename,category
+  For example:
+  filename,category
+  m1,independent
+  m2,target
+  m3,mentioned
+  No additional text, explanations, or summary counts."
+)
+
+# Send to the LLM
+response_role <- chat$chat(combined_text_with_filenames)
+
+result_role <- process_llm_response_to_df(response_role) |>
+  rename(mention_id = filename, role = category)
+
+# Join the results with the metadata
+ai_results <- llm_text |>
+  select(mention_id, filename, outlet, media_leaning, keyword, sentence) |>
+  inner_join(result_role, by = c("mention_id"))
+
+# Save each batch under its own name; change the file name for every batch
+write.csv(ai_results, "ai_results_role_401_450.csv", row.names = FALSE)
+
+token_usage()
+
+ai_results <- bind_rows(
+  read_csv("ai_results_role_1_50.csv"),
+  read_csv("ai_results_role_51_100.csv"),
+  read_csv("ai_results_role_101_150.csv"),
+  read_csv("ai_results_role_151_200.csv"),
+  read_csv("ai_results_role_201_250.csv"),
+  read_csv("ai_results_role_251_300.csv"),
+  read_csv("ai_results_role_301_350.csv"),
+  read_csv("ai_results_role_351_400.csv"),
+  read_csv("ai_results_role_401_450.csv")
+) |>
+  mutate(role = str_trim(tolower(role)))
+write.csv(ai_results, "ai_results_450.csv", row.names = FALSE)
+```
+
+```{r Validate Results, include=FALSE}
+#| eval: false
+# Validate results: 45 random samples, 10% of the data
+set.seed(9161)
+validation_set <- ai_results |>
+  slice_sample(n = 45)
+
+processed1 <- validation_set |>
+  select(mention_id, role) |>
+  mutate(ai_correct = " ",
+         ai_wrong = " ",
+         unsure = " ",
+         notes = " ")
+
+instructions <- tibble(
+  mention_id = c(
+    " ",
+"If the influencer says, posts, comments, criticizes, questions, or expresses a view, or does something on their own, for themselves, classify it as 'independent'",
+"If the influencer works for, helps, promotes, supports, or is paid by a party, candidate, campaign, government, or company, classify it as 'agent'",
+"If someone else does something bad to the influencer (criticizes, bans, attacks, threatens, sues, shoots, kills, distances from), classify it as 'target'",
+"If none of the above applies, classify it as 'mentioned'",
+"Only ONE category for each item."
+  ) |> str_wrap(width = 60)
+)
+
+# 2. Append the instructions to the bottom of your dataset
+spreadsheet <- bind_rows(processed1, instructions)
+
+write.csv(spreadsheet, "spreadsheet_ai_verification.csv")
+
+# Process AI Results 
+
+# 1. Group by mention_id, combine sentences into a single text block per mention
+file_blocks <- validation_set %>%
+  group_by(mention_id) %>%
+  summarize(file_content = paste(mention_id, sentence, collapse = "\n"), .groups = "drop") %>%
+  pull(file_content)
+
+# 2. Define the separator (two rows of asterisks)
+separator <- "\n\n**********\n**********\n\n"
+
+# 3. Collapse all file blocks together with the separator
+combined_output <- paste(file_blocks, collapse = separator)
+
+# 4. Write the final string to output.txt
+writeLines(combined_output, "output.txt")
+
+```
+
+```{r}
+#| include: false
+# Roles by media leaning: read the combined 450 classified mentions
+ai_results <- read_csv("ai_results_450.csv")
+```
+
+```{r include=FALSE}
+# Roles by media leaning
+ai_results |>
+  count(media_leaning, role) |>
+  group_by(media_leaning) |>
+  mutate(pct_total = (n/sum(n))) |>
+  ungroup() |>
+  # AI Disclosure: I used Claude (Anthropic) to order the leanings (factor).
+  mutate(media_leaning = factor(media_leaning, levels = c("Left", "Center", "Right"))) |>
+  ggplot(aes(x = media_leaning, y = pct_total,
+             fill = role)) +
+  geom_col(position = "dodge") +
+  scale_y_continuous(labels = scales::percent_format()) +
+  labs(
+    title = "Role of Political Influencers by Media Leaning",
+    subtitle = "AI classifier, share of each leaning's mentions (150 per leaning)",
+    y = "Share of Mentions",
+    x = "Media Political Leaning",
+    fill = "Role",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+
+# Number and share of each role within each media leaning
+roles_counts <- ai_results |>
+  count(role, media_leaning) |>
+  group_by(media_leaning) |>
+  mutate(pct_total = round(n / sum(n) * 100, 1)) |>
+  ungroup()
+
+datatable(roles_counts,
+          caption = "Role of political influencers by media leaning (150 mentions per leaning)",
+          options = list(pageLength = 12))
+```
+
+<br>
+
+::: {#datawrapper-vis-IjT7J style="min-height:505px"}
+```{=html}
+<script type="text/javascript" defer src="https://datawrapper.dwcdn.net/IjT7J/embed.js" charset="utf-8" data-target="#datawrapper-vis-IjT7J"></script>
+```
+
+<noscript><img src="https://datawrapper.dwcdn.net/IjT7J/full.png" alt="Role of Political Influencers by Media Leaning (Grouped Bars)"/></noscript>
+:::
+
+<br>
+
+```{r echo=FALSE}
+# One example per role and media leaning (from the classified mentions of the cleaned corpus)
+role_examples <- tibble(
+  Role = c("independent", "independent", "independent",
+           "agent", "agent", "agent",
+           "target", "target", "target",
+           "mentioned", "mentioned", "mentioned"),
+  Leaning = c("Left", "Center", "Right",
+              "Left", "Center", "Right",
+              "Left", "Center", "Right",
+              "Left", "Center", "Right"),
+  Outlet = c("USA Today", "The Hill", "Fox News",
+             "The New York Times", "The Hill", "Just the News",
+             "The Associated Press", "Forbes", "Fox News",
+             "Axios", "The Hill", "Fox News"),
+  Excerpt = c(
+    "Podcaster Joe Rogan... called the administration's refusal to release more information about... Jeffrey Epstein a 'line in the sand.'",
+    "Conservative influencer Mila Joy had posted the exact same language slamming 'RINOs in Congress'...",
+    "Streamer Hasan Piker calls the accusations against Omar a paperwork violation brought by terrorists.",
+    "The city's Campaign Finance Board used an outside firm to pay 18 influencers... to help boost voter turnout.",
+    "Piker, who is one of the most popular streamers on... Twitch, campaigned with Michigan Senate candidate Abdul ElSayed...",
+    "The group allegedly pays online influencers up to $8,000 a month to disseminate talking points favorable to the Democratic Party.",
+    "Berman's bill would give the state's Fair Political Practices Commission... the power to fine influencers...",
+    "Trump doubles down on the criticism of MAGA influencers and reporters questioning the lack of answers from the administration's Epstein probe...",
+    "Tonight, Democrats are once again trying to defend and distance themselves from leftwing streamer Hasan Piker.",
+    "...today 'a lot of our voters get their information' from influencers.",
+    "...politicians faced pressure from the media, the people, and influencers...",
+    "They come to places like Michigan, they don't think a streamer in California is raising the price of their gas."
+  )
+)
+
+datatable(role_examples,
+          caption = "Example excerpts for each influencer role by media leaning",
+          options = list(pageLength = 12))
+```
+
+<br>
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+**Summary of the Roles of Influencers Discussed in the Coverage**
+
+Across all outlet groups, influencers were usually just mentioned or shown as acting independently. Right-leaning outlets (43.3%) mostly mentioned influencers in relation to other political topics, but left- and center-leaning outlets highly portrayed them as independent actors (44.0% and 48.7%). Their role as agents or targets of others was less common; however, left-leaning outlets portrayed influencers as agents more often (12.7%), while center- and right-leaning outlets more often portrayed them as targets (20.0% and 15.3%).
+
+The example passages illustrate outlets presenting influencers as independent actors when they report them commenting on or criticizing political figures. They portray influencers as agents when they describe them being paid or recruited by campaigns and other groups to spread political messages, boost voter turnout, or campaign with candidates, and as targets when they report them facing criticism, fines, or distancing. When outlets merely mention influencers, they refer to them as a source of voters' information or name them in passing.
+:::
+
+<br>
+
+**RQ3: Which themes are political social media influencers associated with in U.S. news coverage, and how do these themes differ by the political leaning of news outlets?**
+
+**Method**
+
+To address RQ3, I used Latent Dirichlet Allocation (LDA) topic modeling on the lines mentioning influencers, with each line treated as one document. Text was lowercased and stemmed, and stop words, punctuation, and numbers were removed; only terms appearing in at least five lines were kept. The model used six topics (Gibbs sampling, 500 iterations, alpha = 0.2, seed = 9161). Each topic was labeled after reading its top 10 words and its 20 highest-loading lines. Differences by leaning are reported as the mean topic proportion across each leaning's lines.
+
+```{r include=FALSE}
+# Topic Modelinh
+# Load libraries
+library(tm)
+library(topicmodels)
+library(reshape2)
+library(SnowballC)
+
+# AI Disclosure: I used Claude (Anthropic) to change the topic model input to the influencer lines.
+textdata <- influencer_lines |>
+  select(unique_file_id, sentence, media_leaning) |>
+  as.data.frame() |>
+  rename(doc_id = unique_file_id, text = sentence)
+
+# load stopwords
+english_stopwords <- stopwords("SMART")
+# create corpus object
+corpus <- Corpus(DataframeSource(textdata))
+# Preprocessing chain
+processedCorpus <- tm_map(corpus, content_transformer(tolower))
+processedCorpus <- tm_map(processedCorpus, removeWords, english_stopwords)
+processedCorpus <- tm_map(processedCorpus, removePunctuation, preserve_intra_word_dashes = TRUE)
+processedCorpus <- tm_map(processedCorpus, removeNumbers)
+processedCorpus <- tm_map(processedCorpus, stemDocument, language = "en")
+processedCorpus <- tm_map(processedCorpus, stripWhitespace)
+```
+
+```{r tm3a, include=FALSE}
+# compute document term matrix with terms >= minimumFrequency
+minimumFrequency <- 5
+DTM <- DocumentTermMatrix(processedCorpus, control = list(bounds = list(global = c(minimumFrequency, Inf))))
+# have a look at the number of documents and terms in the matrix
+dim(DTM)
+# due to vocabulary pruning, we have empty rows in our DTM
+# LDA does not like this. So we remove those docs from the
+# DTM and the metadata
+sel_idx <- slam::row_sums(DTM) > 0
+DTM <- DTM[sel_idx, ]
+textdata <- textdata[sel_idx, ]
+```
+
+```{r tm12, include=FALSE}
+# number of topics
+K <- 6
+# set random number generator seed
+set.seed(9161)
+#Latent Dirichlet Allocation, LDA
+topicModel2 <- LDA(DTM, K, method="Gibbs", control=list(iter = 500, verbose = 25, alpha = 0.2))
+tmResult <- posterior(topicModel2)
+theta <- tmResult$topics
+beta <- tmResult$terms
+topicNames <- apply(terms(topicModel2, 10), 2, paste, collapse = " ")  # reset topicnames
+```
+
+```{r include=FALSE}
+# Examine topic names
+topics <- enframe(topicNames, name = "number", value = "text") %>%
+  unnest(cols = c(text))
+datatable(topics, caption = "Top 10 words for each topic", options = list(pageLength = 6))
+```
+
+```{r include=FALSE}
+theta2 <- as.data.frame(theta) |>
+  rownames_to_column(var = "doc_id")
+
+# Top 20 segments for topic 1, with the text, outlet and leaning
+# AI Disclosure: I used Claude (Anthropic) to adopt the code to join the lines back by their ID instead of cleaning file names.
+topic1 <- theta2 |>
+  rename(topic1 = '1') |>
+  top_n(20, topic1) |>
+  arrange(desc(topic1)) |>
+  inner_join(influencer_lines |> select(unique_file_id, outlet, media_leaning, sentence),
+             by = c("doc_id" = "unique_file_id")) |>
+  select(topic1, outlet, media_leaning, sentence)
+
+
+topic2 <- theta2 |>
+  rename(topic2 = '2') |>
+  top_n(20, topic2) |>
+  arrange(desc(topic2)) |>
+  inner_join(influencer_lines |> select(unique_file_id, outlet, media_leaning, sentence),
+             by = c("doc_id" = "unique_file_id")) |>
+  select(topic2, outlet, media_leaning, sentence)
+
+topic3 <- theta2 |>
+  rename(topic3 = '3') |>
+  top_n(20, topic3) |>
+  arrange(desc(topic3)) |>
+  inner_join(influencer_lines |> select(unique_file_id, outlet, media_leaning, sentence),
+             by = c("doc_id" = "unique_file_id")) |>
+  select(topic3, outlet, media_leaning, sentence)
+
+topic4 <- theta2 |>
+  rename(topic4 = '4') |>
+  top_n(20, topic4) |>
+  arrange(desc(topic4)) |>
+  inner_join(influencer_lines |> select(unique_file_id, outlet, media_leaning, sentence),
+             by = c("doc_id" = "unique_file_id")) |>
+  select(topic4, outlet, media_leaning, sentence)
+
+topic5 <- theta2 |>
+  rename(topic5 = '5') |>
+  top_n(20, topic5) |>
+  arrange(desc(topic5)) |>
+  inner_join(influencer_lines |> select(unique_file_id, outlet, media_leaning, sentence),
+             by = c("doc_id" = "unique_file_id")) |>
+  select(topic5, outlet, media_leaning, sentence)
+
+topic6 <- theta2 |>
+  rename(topic6 = '6') |>
+  top_n(20, topic6) |>
+  arrange(desc(topic6)) |>
+  inner_join(influencer_lines |> select(unique_file_id, outlet, media_leaning, sentence),
+             by = c("doc_id" = "unique_file_id")) |>
+  select(topic6, outlet, media_leaning, sentence)
+
+write.csv(topics, "topics_top_words.csv", row.names = FALSE)
+write.csv(topic1, "topic1_lines.csv", row.names = FALSE)
+write.csv(topic2, "topic2_lines.csv", row.names = FALSE)
+write.csv(topic3, "topic3_lines.csv", row.names = FALSE)
+write.csv(topic4, "topic4_lines.csv", row.names = FALSE)
+write.csv(topic5, "topic5_lines.csv", row.names = FALSE)
+write.csv(topic6, "topic6_lines.csv", row.names = FALSE)
+
+```
+
+```{r include=FALSE}
+# Check dimensions
+nrow(theta)
+length(textdata$media_leaning)
+
+# Combine data
+topic_data <- data.frame(theta, media_leaning = textdata$media_leaning)
+
+# Aggregate data
+topic_proportion_per_leaning <- aggregate(. ~ media_leaning, data = topic_data, FUN = mean)
+
+# set topic names to aggregated columns
+colnames(topic_proportion_per_leaning)[2:(K+1)] <- topicNames
+
+# reshape data frame
+vizDataFrame <- melt(topic_proportion_per_leaning, id.vars = "media_leaning")
+
+#add categories
+
+vizDataFrame <- vizDataFrame %>% 
+  mutate(category = case_when(
+    str_detect(variable, "streamer piker democrat hasan elsay campaign senat california michigan candid") ~ "Piker as a Liability for Democrats",
+    str_detect(variable, "podcast trump host rogan donald presid joe influenc elect maga") ~ "Pro-Trump Podcasters' Shifting Support",
+    str_detect(variable, "influenc conserv kirk maga rightw polit charli podcast fuent nick") ~ "Conflict Within MAGA Influencers",
+    str_detect(variable, "influenc media social content creator post polit video campaign democrat") ~ "Paid Political Influencers and Disclosure Rules",
+    str_detect(variable, "influenc hous white trump epstein administr podcast maga file rightw") ~ "Influencers' Access to the Trump Administration",
+    str_detect(variable, "influenc peopl media social polit") ~ "Influencer Culture and Economy"
+    ))
+```
+
+```{r include=FALSE}
+ggplot(vizDataFrame, aes(x=media_leaning, y=value, fill=category)) +
+  geom_bar(stat = "identity") + ylab("proportion") +
+  scale_fill_manual(values = c("Piker as a Liability for Democrats" = "#1b9e77",
+                               "Pro-Trump Podcasters' Shifting Support" = "#d95f02",
+                               "Conflict Within MAGA Influencers" = "#7570b3",
+                               "Paid Political Influencers and Disclosure Rules" = "#e7298a",
+                               "Influencers' Access to the Trump Administration" = "#66a61e",
+                               "Influencer Culture and Economy" = "#e6ab02")) +
+  labs(title = "Themes in News Coverage of Political Influencers, by Media Leaning",
+       subtitle = "Six themes from topic modeling of lines that mention influencers",
+       fill = "Theme",
+       x = "Media Political Leaning",
+       caption = "Mean theme proportions per media leaning. Graphic by Shahariar Nobel, Dec 2026")
+```
+
+<br>
+
+::: {#datawrapper-vis-ma1pe style="min-height:316px"}
+```{=html}
+<script type="text/javascript" defer src="https://datawrapper.dwcdn.net/ma1pe/embed.js" charset="utf-8" data-target="#datawrapper-vis-ma1pe"></script>
+```
+
+<noscript><img src="https://datawrapper.dwcdn.net/ma1pe/full.png" alt="Themes in News Coverage of Political Influencers, by Media Leaning (Split Bars)"/></noscript>
+:::
+
+<br>
+
+```{r}
+#| echo: false
+# Example lines for each theme (top 20 lines per topic)
+theme_lines <- bind_rows(
+  topic1 |> rename(proportion = topic1) |> mutate(Theme = "Piker as a Liability for Democrats"),
+  topic2 |> rename(proportion = topic2) |> mutate(Theme = "Pro-Trump Podcasters' Shifting Support"),
+  topic3 |> rename(proportion = topic3) |> mutate(Theme = "Conflict Within MAGA Influencers"),
+  topic4 |> rename(proportion = topic4) |> mutate(Theme = "Paid Political Influencers and Disclosure Rules"),
+  topic5 |> rename(proportion = topic5) |> mutate(Theme = "Influencers' Access to the Trump Administration"),
+  topic6 |> rename(proportion = topic6) |> mutate(Theme = "Influencer Culture and Economy")
+) |>
+  select(Theme, Leaning = media_leaning, Outlet = outlet, Line = sentence)
+
+datatable(theme_lines,
+          caption = "Example lines for each theme by media leaning (top 20 lines per theme)",
+          options = list(pageLength = 6))
+```
+
+<br>
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+**Summary of the Themes Associated with Influencers**
+
+"Piker as a Liability for Democrats" (streamer, Piker, Democrat, Hasan, El-Sayed, campaign) differed most by leaning: 25.5% of right-leaning, 16.2% of center, and 10.7% of left-leaning coverage. Its lines, mostly from Fox News, focused on Hasan Piker campaigning with Abdul El-Sayed in Michigan's Senate race and Democrats distancing themselves from him. "Influencers' Access to the Trump Administration" (White House, Trump, Epstein, administration, file) showed the opposite pattern, appearing most in center (18.5%) and left-leaning (16.1%) coverage and least in right-leaning coverage (10.9%), with lines about Epstein-file binders given to influencers at the White House and podcasters appointed to government posts.
+
+Left-leaning outlets gave the most attention to "Paid Political Influencers and Disclosure Rules" (20.7%, vs. 15.1% center and 14.5% right) and "Conflict Within MAGA Influencers" (17.3%, vs. 12.2% right), which covered Charlie Kirk's killing and the disputes among MAGA influencers. "Pro-Trump Podcasters' Shifting Support" (podcast, Trump, Rogan, host), including Joe Rogan's and Theo Von's criticism of the Iran war, appeared at similar levels across groups (15.5% to 20.2%). "Influencer Culture and Economy" (people, media, social) served as a general background theme.
+:::
+
+<br>
+
+**Conclusion**
+
+U.S. news coverage portrayed political social media influencers predominantly as independent actors or mentioned them in passing, most often alongside Donald Trump, the White House, Joe Rogan, and Hasan Piker. "Influencer" was the dominant label (55% of mentions), and "conservative" was the most frequent adjective in all three outlet groups, suggesting that coverage associated political influencers mainly with the right.
+
+Differences by leaning centered on which side's influencers received attention. Left-leaning outlets more often used right-oriented descriptors ("pro-Trump," "far-right," "MAGA") and gave more attention to paid political influencers (20.7%) and conflict among MAGA influencers (17.3%). Right-leaning outlets more often used left-oriented descriptors ("far-left," "radical"), and their largest theme was Piker as a liability for Democrats (25.5%, vs. 10.7% in left-leaning outlets). Right-leaning outlets also more often referred to individual influencers (65.5% singular, vs. 47.6% in left-leaning outlets) and mentioned them in passing (43.3%), while left-leaning outlets more often portrayed them as agents working for others (12.7%). Center outlets portrayed influencers as independent actors (48.7%) and targets (20.0%) more often than the other groups did, and gave the most attention to influencers' access to the Trump administration (18.5%). This indicates an attention to influencers' informational role in politics.
+
+Overall, outlets mostly discussed influencers in connection with campaigns, the Trump administration, and partisan conflict, and each side gave more attention to influencers tied to the opposing camp.
+
+<br>
+
+**Limitations**
+
+Nexis Uni’s uneven outlet coverage, which omits some major center and right-wing outlets and over-represents others, may limit how well the findings generalize to U.S. news coverage. The study also combined broadcast transcripts and print news without analyzing them separately. Search terms may have biased the dataset.
+
+The AI classifier agreed with human coding in 84% of cases and tended to classify influencers as independent, which may affect the RQ2 results.
+
+Future work could triangulate with another database to produce a more representative dataset and combine computational and human content analysis to better understand the coverage.
+
+<br>
+
+**AI Disclosure**
+
+While the class codes form the structure of the analysis, I used Claude (Anthropic) to debug and adjust my analysis. Specific uses are noted in the source code as comments.
+
+<br>
+
+**References**
+
+Agresti, A. (2019). *An introduction to categorical data analysis* (3rd ed.). John Wiley & Sons.
+
+Chadwick, A. (2017). *The hybrid media system: Politics and power* (2nd ed.). Oxford University Press.
+
+Riedl, M. J., Lukito, J., & Woolley, S. C. (2023). Political influencers on social media: An introduction. *Social Media + Society, 9*(2). <https://doi.org/10.1177/20563051231177938>
+
+<br>
+
+[**Appendix**](https://docs.google.com/document/d/1RdWTSBAyNHRiAMN0F1XQG0mGq-QHIiOwjX0lCxuhyxQ/edit?usp=sharing)

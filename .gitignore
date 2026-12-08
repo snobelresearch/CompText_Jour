@@ -13,3 +13,16 @@ Class_Project_689R/CP_Files_1_500/
 Class_Project_689R/CP_Files_501_1000/
 Class_Project_689R/file_raw_text/
 Class_Project_689R/*.csv
+
+# NexisUni data at the repo root (not for GitHub)
+Data_Class_Project_689_SN/
+articles_df_SN.csv
+
+# Large files that aren't my work
+*.udpipe
+Class_Project_689R/NICAR_Text_Analysis_2026/
+Class_Project_689R/*.zip
+
+# API key and R session
+.Renviron
+.RData
