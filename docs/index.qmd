@@ -881,9 +881,9 @@ writeLines(combined_output, "output.txt")
 
 ```{r}
 #| include: false
-# Roles by media leaning: read the combined 450 classified mentions
-# Dropbox file link, ending in dl=1 so it downloads the CSV directly
-ai_results_url <- "PASTE_DROPBOX_LINK_HERE_ending_in_dl=1"
+# Roles by media leaning
+#Read the combined 450 classified mentions
+ai_results_url <- "https://www.dropbox.com/scl/fi/g7wr49ocvu5bm54wdljko/ai_results_450.csv?rlkey=bi25ufy7gjppip1sbgki2bpd9&st=iz7pbzmg&dl=1"
 
 tmp <- tempfile(fileext = ".csv")
 download.file(ai_results_url, destfile = tmp, mode = "wb")
