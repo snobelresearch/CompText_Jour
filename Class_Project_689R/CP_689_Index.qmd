@@ -674,7 +674,7 @@ Beyond these shared terms, left-leaning outlets more often use right-oriented la
 
 To address RQ2, I used gpt-5-nano through the ellmer package in R to classify a stratified random sample of 450 influencer mentions (150 per media leaning), using each keyword-in-context passage as the unit of analysis.
 
-Mentions were coded as independent, agent, target, or mentioned (see Appendix B). After refining the prompt on 20 pilot cases through iteration, I ran the final prompt twice on the pilot; the two runs agreed on 18 of 20 cases (90%). The remaining 430 mentions were then classified in batches of 50 using the final prompt.
+Mentions were coded as independent, agent, target, or mentioned (see Appendix B). After refining the prompt on 20 pilot cases through iteration, I ran the final prompt twice on the pilot; the two runs agreed on 17 of 20 cases (85%). The remaining 430 mentions were then classified in batches of 50 using the final prompt.
 
 I hand-coded a random 10% of cases (45), using only the passages shown to the model; agreement with the model was 91.1% (41 agreed out of 45). Most errors involved influencers who were criticized or restricted by others but were not coded as targets, so the share of target roles may be underestimated.
 
