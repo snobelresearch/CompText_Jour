@@ -6,13 +6,17 @@ date: "2026-12-08"
 format: html
 ---
 
-Political social media influencers have become a new voice in U.S. politics and campaigning, occupying a nebulous space as both political actors and sources of political information within the hybrid media system (Chadwick, 2017; Riedl et al., 2023). Their growing political profile has drawn attention from U.S. news media. However, little is known about how U.S. news outlets represent these emerging actors or whether portrayals vary by outlet leaning.
+Political social media influencers have become a new voice in U.S. politics and campaigning, occupying a nebulous space as both political actors and sources of political information within the hybrid media system (Chadwick, 2017; Riedl et al., 2023). Their growing visibility has drawn attention from U.S. news media. However, little is known about how U.S. news outlets represent these emerging actors or whether portrayals vary by outlet leaning.
 
 To address this, this study asks: *How do U.S. news outlets portray political social media influencers, and how does that portrayal differ by outlet political leaning?*
 
 ## Data
 
-The analysis is based on 1,500 English-language articles about political social media influencers (Jan. 1, 2025–Nov. 30, 2026), downloaded from Nexis Uni and filtered to U.S. outlets listed in the [AllSides Media Bias Chart](https://www.allsides.com/media-bias/media-bias-chart) (see, Appendix A). The search combined influencer terms (influencer, content creator, podcaster, podcast host, YouTuber, TikToker, streamer, and social media, YouTube, or TikTok star) with political terms (e.g., politics, election, voter, White House, Congress, Republican, Democrat, MAGA) within 15 words of each other, and kept articles where an influencer term appeared in the headline or lead or at least three times. I downloaded the 1,500 most relevant results. After removing duplicates, unmatched records, and articles about non-political influencers or non-U.S. politics by reading titles, the final corpus included 1,275 articles from 21 outlets.
+The articles analyzed here were downloaded from the NexisUni database using a timeline of Jan. 1, 2025–Nov. 30, 2026 and filtered for the English language and U.S. outlets listed in the [AllSides Media Bias Chart](https://www.allsides.com/media-bias/media-bias-chart).
+
+The search combined influencer terms (influencer, content creator, podcaster, podcast host, YouTuber, TikToker, streamer, and social media, YouTube, or TikTok star) with political terms (e.g., politics, election, voter, White House, Congress, Republican, Democrat, MAGA) within 15 words of each other, and an influencer term appeared in the headline or lead or at least three times (see Appendix A).
+
+Of 1,789 results, I downloaded the 1,500 most relevant, screened the titles, removed duplicates, unmatched records, and articles about non-political influencers or non-U.S. politics, resulting in a final corpus of 1,275 articles from 21 outlets.
 
 <br>
 
@@ -230,7 +234,7 @@ articles_body |>
 
 <br>
 
-The corpus is unevenly distributed by outlet leaning: 63% (800 articles) are from left-leaning outlets, 19% (244) from center outlets, and 18% (231) from right-leaning outlets. To account for group-size differences, comparisons use conditional proportions (Agresti, 2019), expressed as percentages of each leaning’s own total.
+The corpus is skewed toward left-leaning outlets: 63% (800 articles) are from left-leaning outlets, 19% (244) from center-leaning outlets, and 18% (231) from right-leaning outlets. To account for group-size differences, this analysis uses conditional proportions (Agresti, 2019), expressed as percentages of each leaning’s total.
 
 <br>
 
@@ -369,13 +373,13 @@ nrow(influencer_lines)
 
 ### Method
 
-To study how influencers were discussed, I first compiled a list of influencer terms based on the Nexis Uni search (influencer, content creator, podcaster, podcast host, YouTuber, TikToker, streamer, and social media, YouTube, or TikTok star, in singular and plural forms). I then used keyword-in-context (KWIC) to extract every occurrence of these terms along with up to 50 words before and after it, so that each mention could be read in context. After removing duplicates and transcript speaker labels, this produced 4,410 influencer mentions.
+I first compiled a list of influencer-related terms for NexisUNi search, then used keyword-in-context (KWIC) to extract every occurrence of these terms, along with up to 50 words before and after each. After removing duplicates and transcript speaker labels, this produced 4,410 KWIC passages.
 
-To address RQ1, I used gpt-5-nano through the ellmer package in R to classify a stratified random sample of 450 influencer mentions (150 per media leaning), using each keyword-in-context passage as the unit of analysis.
+To address RQ1, I used gpt-5-nano through R’s ellmer package to classify a stratified random sample of 450 influencer mentions (150 per media leaning), using each KWIC passage as the unit of analysis.
 
-Mentions were coded as independent, agent, target, or mentioned (see Appendix B). After refining the prompt on 20 pilot cases through iteration, I ran the final prompt twice on the pilot; the two runs agreed on 17 of 20 cases (85%). The remaining 430 mentions were then classified in batches of 50 using the final prompt.
+I developed a codebook to code the roles assigned to the influencers in the passages as independent, agent, target, or mentioned (see Appendix B) and wrote a prompt for the AI model to follow. The prompt was refined  through iteration on 20 pilot cases. After the prompt was finalized, two runs on the pilot agreed on 17 of 20 cases (85%). The 450 sample mentions were then classified in batches of 50 using the final prompt.
 
-I hand-coded a random 10% of cases (45), using only the passages shown to the model; agreement with the model was 91.1% (41 agreed out of 45). Most errors involved influencers who were criticized or restricted by others but were not coded as targets, so the share of target roles may be underestimated.
+For validation, I hand-coded a random 10% of cases (45) that AI model classified, and our agreement was 91.1% (41 agreed out of 45). Most errors involved influencers who were criticized or restricted by others but were not coded as targets, so the share of target roles may be underestimated.
 
 ```{r}
 #| include: false
@@ -663,14 +667,14 @@ datatable(role_examples,
 
 Across all outlet groups, influencers were usually just mentioned or shown as acting independently. Right-leaning outlets (43.3%) mostly mentioned influencers in relation to other political topics, but left- and center-leaning outlets highly portrayed them as independent actors (44.0% and 48.7%). Their role as agents or targets of others was less common; however, left-leaning outlets portrayed influencers as agents more often (12.7%), while center- and right-leaning outlets more often portrayed them as targets (20.0% and 15.3%).
 
-The example passages show outlets presenting influencers as independent actors when they report them posting about or criticizing political figures, and as agents when they describe them being paid to spread political messages, such as a campaign finance board paying influencers to boost voter turnout. Influencers appear as targets when others criticize them or distance themselves from them, as with Trump's criticism of MAGA influencers and Democrats distancing themselves from Hasan Piker. When outlets merely mention influencers, they name them in passing, as in a reference to "a streamer in California."
+Outlets presented influencers as independent actors when they posted about or criticized political figures, and as agents when they described influencers as being paid to spread political messages for campaign mobilization or to boost voter turnout. Influencers appear as targets when others criticize them or distance themselves from them, as with Trump’s criticism of MAGA influencers and Democrats distancing themselves from Hasan Piker. When outlets merely mention influencers, they name them in passing, such as “a streamer in California.”
 :::
 
 <br>
 
 ## RQ2: Adjectives and Phrases
 
-**What adjectives and surrounding phrases do U.S. news outlets use to describe political social media influencers, and how do these differ by outlet political leaning?**
+**What phrases and adjectives surround political influencers in U.S. news, and how do they differ by outlet leaning?**
 
 ### Method
 
@@ -766,16 +770,6 @@ bigrams_leaning |>
 
 <br>
 
-::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
-### Summary of Top Two Word Phrases
-
-Across all three groups, influencer terms most often referred to the White House and President Trump. Joe Rogan and Hasan Piker were the most-mentioned individuals, at similar levels in center and left-leaning outlets; Piker dominated right-leaning outlets.
-
-Center and left-leaning outlets more often used right-wing labels, while right-leaning outlets also used left-wing labels and referenced Abdul El-Sayed and his Michigan Senate campaign around influencer-related terms.
-:::
-
-<br>
-
 ```{r include=FALSE}
 #| label: Adjective-noun parsing
 # Which Adjectives are mostly associated with those labels?
@@ -866,11 +860,11 @@ influencer_adj_counts |>
 ::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
 ### Summary of Adjectives Attached to Influencer Terms
 
-Adjectives attached to influencers are mostly ideological, with some evaluative terms. Comparing shares within each leaning, “conservative” is the most frequent adjective in all three outlet groups, and it is especially dominant in center outlets (about 32% of influencer adjectives, compared with about 19% in left-leaning and 17% in right-leaning outlets). “Popular” is the second most common adjective in left-leaning and center outlets.
+Across all three groups, influencer terms most often appeared alongside the White House and President Trump, and Joe Rogan and Hasan Piker were the most-mentioned individuals. Piker dominated right-leaning outlets, where phrases also referenced Abdul El-Sayed and his Michigan Senate campaign.
 
-Beyond these shared terms, left-leaning outlets more often use right-oriented labels such as “pro-Trump,” “far-right,” “MAGA,” and “rightwing,” while right-leaning outlets more often use left-oriented labels such as “far-left,” “radical,” and “liberal,” along with evaluative terms such as “controversial.” Center outlets combine both, with “far-right” and “rightwing” alongside “controversial,” “influential,” and “partisan.”
+Adjectives attached to influencers are mostly ideological, with some evaluative terms. Comparing shares within each leaning, "conservative" is the most frequent adjective in all three outlet groups, and it is especially dominant in center outlets (about 32% of influencer adjectives, compared with about 19% in left-leaning and 17% in right-leaning outlets). "Popular" is the second most common adjective in left-leaning and center outlets.
 
-These patterns matter because adjectives show how news outlets categorize influencers for their audiences. Coverage mostly identified influencers by their political alignment rather than by their platform, content, or expertise, presenting them primarily as partisan actors. The prominence of "conservative" across all three outlet groups suggests that the political influencers who become newsworthy are mainly on the right. "Popular" points to audience reach as a key reason influencers are treated as politically relevant. Finally, each side more often attached extreme-marking labels ("far-right," "far-left," "radical") to influencers of the opposing camp, which may work to delegitimize them.
+Both the phrases and the adjectives pointed to the opposing political camp. Left-leaning outlets more often used right-oriented labels such as "pro-Trump," "far-right," "MAGA," and "rightwing," while right-leaning outlets more often used left-oriented labels such as "far-left," "radical," and "liberal," along with evaluative terms such as "controversial." Center outlets combine both, with "far-right" and "rightwing" alongside "controversial," "influential," and "partisan."
 :::
 
 <br>
