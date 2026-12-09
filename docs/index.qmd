@@ -1,25 +1,18 @@
 ---
-title: "Jour 689R Final Project"
+title: "Covering the New Political Voices: A Computational Analysis of Political Social Media Influencers in U.S. News Coverage"
+subtitle: "Jour 689R Final Project"
 author: "Shahariar Nobel"
-date: "2026-12-05"
+date: "2026-12-08"
 format: html
 ---
-
-<br>
-
-::: {style="text-align: center;"}
-### Covering the New Political Voices: A Computational Analysis of Political Social Media Influencers in U.S. News Coverage
-:::
-
-<br>
 
 Political social media influencers have become a new voice in U.S. politics and campaigning, occupying a nebulous space as both political actors and sources of political information within the hybrid media system (Chadwick, 2017; Riedl et al., 2023). Their growing political profile has drawn attention from U.S. news media. However, little is known about how U.S. news outlets represent these emerging actors or whether portrayals vary by outlet leaning.
 
 To address this, this study asks: *How do U.S. news outlets portray political social media influencers, and how does that portrayal differ by outlet political leaning?*
 
-**Data**
+## Data
 
-The analysis is based on 1,500 English-language articles about political social media influencers (Jan. 1, 2025–Nov. 30, 2026), downloaded from Nexis Uni and filtered to U.S. outlets listed in the [AllSides Media Bias Chart](https://www.allsides.com/media-bias/media-bias-chart) (see, Appendix A). After removing duplicates, unmatched records, and articles about non-political influencers or non-U.S. politics by reading titles, the final corpus included 1,275 articles from 21 outlets.
+The analysis is based on 1,500 English-language articles about political social media influencers (Jan. 1, 2025–Nov. 30, 2026), downloaded from Nexis Uni and filtered to U.S. outlets listed in the [AllSides Media Bias Chart](https://www.allsides.com/media-bias/media-bias-chart) (see, Appendix A). The search combined influencer terms (influencer, content creator, podcaster, podcast host, YouTuber, TikToker, streamer, and social media, YouTube, or TikTok star) with political terms (e.g., politics, election, voter, White House, Congress, Republican, Democrat, MAGA) within 15 words of each other, and kept articles where an influencer term appeared in the headline or lead or at least three times. I downloaded the 1,500 most relevant results. After removing duplicates, unmatched records, and articles about non-political influencers or non-U.S. politics by reading titles, the final corpus included 1,275 articles from 21 outlets.
 
 <br>
 
@@ -241,18 +234,6 @@ The corpus is unevenly distributed by outlet leaning: 63% (800 articles) are fro
 
 <br>
 
-**RQ1: What labels and adjectives do U.S. news outlets use to describe political social media influencers, and how do these differ by outlet political leaning?**
-
-**Method**
-
-To address RQ1, I used keyword-in-context (KWIC) search to find mentions of ten influencer labels (e.g., influencer, content creator, podcaster, streamer, YouTuber), following the Nexis Uni search terms. After removing duplicates and transcript speaker labels, the analysis included 4,410 mentions. Each mention was grouped by label and by number (singular for an individual, plural for a group). To describe the context of coverage, I counted the most frequent two-word phrases (bigrams) in lines mentioning influencers, after removing stop words. To identify adjectives, I used dependency parsing (udpipe) to extract adjectives that directly modify influencer labels, removing generic terms such as "social," "online," and "political." All comparisons use shares within each media leaning.
-
-<br>
-
-::: {style="text-align: center;"}
-**Top Two-Word Phrases Around Influencer Mentions**
-:::
-
 ```{r include=FALSE}
 #| label: Clean word structures
 # Clean up some common text structure issue
@@ -286,100 +267,6 @@ articles_body <- articles_body |>
     "PODCAST HOST:" = ":"
   )))
 ```
-
-```{r}
-#| label: Create bigrams
-#| include: false
-# Create bigrams
-data(stop_words)
-
-# Bigrams only from lines that mention influencers
-bigrams <- articles_body  |> 
-  filter(str_detect(sentence, regex("influencer|content creator|podcaster|podcast host|youtuber|tiktoker|streamer|social media star|youtube star|tiktok star", ignore_case = TRUE)))  |> 
-  unnest_tokens(bigram, sentence, token = "ngrams", n = 2)
-
-# Filter out stop words
-
-bigrams1 <- bigrams |>
-  filter(!is.na(bigram)) |>
-  separate(bigram, c("word1", "word2"), sep = " ")
-
-bigrams_leaning <- bigrams1 |>
-  filter(!word1 %in% stop_words$word) |>
-  filter(!word2 %in% stop_words$word) |>
-  filter(!grepl('[0-9]', word1)) |>
-  filter(!grepl('[0-9]', word2)) |>
-  mutate(bigram = paste(word1, word2)) |>
-  # Clean the junk 
-  filter(!bigram %in% c(
-    "video clip",
-    "begin video",
-    "end video",
-    "commercial break",
-    "unidentified male",
-    "unidentified female",
-    "cnn anchor",
-    "fox news",
-    "news channel",
-    "getty images",
-    "contributed reporting",
-    "news weather",
-    "weather sports",
-    "streaming video",
-    "video head",
-    "newstex authoritative",
-    "authoritative content",
-    "o'sullivan voice",
-    "ford jr",
-    "news contributor",
-    "kevin corke",
-    "york times",
-    "streamer hasan",
-    "podcaster joe",
-    "media influencers",
-    "media influencer",
-    "president donald")) |>
-  count(media_leaning, bigram, sort = TRUE) |>
-  group_by(media_leaning) |>
-  # share of all bigrams within each leaning (pct_total)
-  mutate(pct_total = n / sum(n)) |>
-  slice_max(n, n = 20) |>
-  ungroup()
-```
-
-```{r}
-#| label: bigram by leanings
-#| echo: false
-bigrams_leaning |>
-  mutate(media_leaning = factor(media_leaning, levels = c("Left", "Center", "Right"))) |> # I used Claude to order the panels 
-  ggplot(aes(x = reorder_within(bigram, pct_total, media_leaning), y = pct_total, fill = media_leaning)) +
-  geom_col(show.legend = FALSE) +
-  scale_x_reordered() +
-  scale_y_continuous(breaks = c(0, 0.01, 0.02),
-                     labels = scales::percent_format(accuracy = 1)) +
-  scale_fill_manual(values = c("Left" = "#2166AC", "Center" = "#7B3294", "Right" = "#B2182B")) +
-  coord_flip() +
-  facet_wrap(~media_leaning, scales = "free_y") +
-  labs(
-    title = "Top Two-Word Phrases by Media Leaning",
-    subtitle = "Share of bigrams in lines mentioning influencers, within each leaning",
-    y = "Percent of bigrams",
-    x = "",
-    caption = "Graphic by Shahariar Nobel, Dec 2026"
-  )
-```
-
-<br>
-
-::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
-**Summary of Top Two Word Phrases**
-
-Across all three groups, influencer terms most often referred to the White House and President Trump. Joe Rogan and Hasan Piker were the most-mentioned individuals, at similar levels in center and left-wing outlets; Piker dominated right-wing outlets.
-
-Center and left-wing outlets more often used right-wing labels, while right-wing outlets also used left-wing labels and referenced Abdul El-Sayed and his Michigan Senate campaign around influencer-related terms.
-:::
-
-<br>
 
 ```{r include=FALSE}
 #| label: KWIC
@@ -476,203 +363,15 @@ influencer_lines <- articles_body |>
 nrow(influencer_lines)
 ```
 
-```{r include=FALSE}
-#| label: Use of singular and plural influencer related labels
-# Share of all influencer mentions for each label, singular and plural
-# Number of influencer mentions for each label, singular and plural
-influencer_kwic_clean |>
-  count(label, number) |>
-  ggplot(aes(x = reorder(label, n), y = n, fill = number)) +
-  geom_col(position = "dodge") +
-  coord_flip() +
-  scale_fill_manual(values = c("singular" = "gray25", "plural" = "gray65")) +
-  labs(
-    title = "Labels for Political Influencers in News Coverage",
-    subtitle = paste0("Singular vs. plural influencer terms, number of mentions (n = ", nrow(influencer_kwic_clean), ")"),
-    y = "Number of Mentions",
-    x = "Label",
-    fill = "",
-    caption = "Graphic by Shahariar Nobel, Dec 2026"
-  )
-```
+## RQ1: Roles of Influencers
 
-```{=html}
-<div style="min-height:485px" id="datawrapper-vis-Av7tV"><script type="text/javascript" defer src="https://datawrapper.dwcdn.net/Av7tV/embed.js" charset="utf-8" data-target="#datawrapper-vis-Av7tV"></script><noscript><img src="https://datawrapper.dwcdn.net/Av7tV/full.png" alt="Influencer Labels: Individuals and Groups (Split Bars)" /></noscript></div>
-```
+**How often are political social media influencers represented as independent political actors, as actors working for others, as targets of others' actions, or only as mentioned, and does this differ by the political leaning of news outlets?**
 
-<br>
+### Method
 
-```{r}
-#| label: Labels and media leaning
-#| include: false
-# Labels by media leaning
-# Share of singular and plural influencer mentions within each media leaning
-influencer_kwic_clean |>
-  count(media_leaning, number) |>
-  group_by(media_leaning) |>
-  mutate(pct_total = n / sum(n)) |>
-  ungroup() |>
-  ggplot(aes(x = media_leaning, y = pct_total, fill = number)) +
-  geom_col(position = "dodge") +
-  scale_x_discrete(limits = c("Left", "Center", "Right")) +
-  scale_fill_manual(values = c("singular" = "gray25", "plural" = "gray65")) +
-  scale_y_continuous(labels = scales::percent_format()) +
-  labs(
-    title = "Influencers as Individuals or as a Group, by Media Leaning",
-    subtitle = "Singular vs. plural influencer terms, share of each leaning's mentions",
-    y = "Share of Mentions",
-    x = "Media Political Leaning",
-    fill = "",
-    caption = "Graphic by Shahariar Nobel, Dec 2026"
-  )
+To study how influencers were discussed, I first compiled a list of influencer terms based on the Nexis Uni search (influencer, content creator, podcaster, podcast host, YouTuber, TikToker, streamer, and social media, YouTube, or TikTok star, in singular and plural forms). I then used keyword-in-context (KWIC) to extract every occurrence of these terms along with up to 50 words before and after it, so that each mention could be read in context. After removing duplicates and transcript speaker labels, this produced 4,410 influencer mentions.
 
-```
-
-<br>
-
-::: {#datawrapper-vis-BGEPj style="min-height:388px"}
-```{=html}
-<script type="text/javascript" defer src="https://datawrapper.dwcdn.net/BGEPj/embed.js" charset="utf-8" data-target="#datawrapper-vis-BGEPj"></script>
-```
-
-<noscript><img src="https://datawrapper.dwcdn.net/BGEPj/full.png" alt="Influencers as individuals or as a group, by media leaning (Grouped Bars)"/></noscript>
-:::
-
-<br>
-
-::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
-**Summary of the Labels Used**
-
-“Influencer” was the most common label, used in 55% of all mentions. Outlets often used “influencer” and “content creator” to describe groups. In contrast, they usually used platform- and format-related labels such as “streamer,” “podcast host,” “YouTuber,” and “podcaster” for named individuals. This pattern also varied by outlet leaning. Individual references made up 47.6% of mentions in left-leaning outlets and 65.5% in right-leaning outlets, with center outlets in between (55.8%). In other words, left-leaning coverage more often grouped influencers, while right-leaning coverage more often discussed individual influencers.
-:::
-
-<br>
-
-```{r include=FALSE}
-#| label: Adjective-noun parsing
-# Which Adjectives are mostly associated with those labels?
-udmodel <- udpipe_download_model(language = "english")
-udmodel <- udpipe_load_model(udmodel$file_model)
-
-annotated_text <- udpipe_annotate(udmodel,
-                                  x = influencer_lines$sentence,
-                                  doc_id = influencer_lines$unique_file_id,
-                                  parser = "default",
-                                  tagger = "default")
-annotated_df <- as.data.frame(annotated_text)
-
-adj_noun_pairs <- annotated_df |>
-  inner_join(
-    annotated_df |> select(doc_id, sentence_id, token, token_id, upos),
-    by = c("doc_id", "sentence_id", "head_token_id" = "token_id")
-  ) |>
-  # Filter for adjectives modifying nouns
-  filter(
-    dep_rel == "amod" &    # amod = adjectival modifier
-    upos.x == "ADJ" &      # first token is adjective
-    upos.y == "NOUN"       # head word is noun
-  ) |>
-  # Select and rename relevant columns
-  select(
-    article_id = doc_id,
-    sentence_id,
-    adjective = token.x,
-    noun = token.y
-  )
-
-# Keep Only adjectives that describe an influencer noun
-influencer_adj <- adj_noun_pairs |>
-  filter(str_detect(tolower(noun), "influencer|podcaster|streamer|youtuber|tiktoker|creator")) |>
-  mutate(adjective = tolower(adjective))
-# Cleaning
-adjjunk <- c("social", "content", "other", "online", "many", "political", "old", "several", "more", "most", "next", "digital", "live", "same", "comedian")
-influencer_adj <- influencer_adj |>
-  filter(!adjective %in% adjjunk)
-
-```
-
-```{r include=FALSE}
-# Count adjectives by media leaning
-influencer_adj_counts <- influencer_adj |>
-  inner_join(articles_body |> select(unique_file_id, filename, media_leaning),
-             by = c("article_id" = "unique_file_id")) |>
-  group_by(media_leaning, adjective) |>
-  summarise(
-    frequency = n(),
-    articles = n_distinct(filename),
-    .groups = "drop"
-  ) |>
-  arrange(desc(frequency))
-datatable(influencer_adj_counts,
-          caption = "Top adjectives describing political influencers by media leaning",
-          options = list(pageLength = 10))
-```
-
-```{r}
-#| echo: false
-# Top adjectives by media leaning
-influencer_adj_counts |>
-  group_by(media_leaning) |>
-  mutate(pct_total = frequency / sum(frequency)) |>
-  slice_max(frequency, n = 10) |>
-  ungroup() |>
-  mutate(media_leaning = factor(media_leaning, levels = c("Left", "Center", "Right"))) |>
-  ggplot(aes(x = reorder_within(adjective, pct_total, media_leaning), y = pct_total, fill = media_leaning)) +
-  geom_col(show.legend = FALSE) +
-  scale_x_reordered() +
-  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
-  scale_fill_manual(values = c("Left" = "#2166AC", "Center" = "#7B3294", "Right" = "#B2182B")) +
-  coord_flip() +
-  facet_wrap(~media_leaning, scales = "free_y") +
-  labs(
-    title = "Top Adjectives Describing Political Influencers by Media Leaning",
-    subtitle = "Share of influencer adjectives within each leaning",
-    y = "Percent",
-    x = "",
-    caption = "Graphic by Shahariar Nobel, Dec 2026"
-  )
-```
-
-<br>
-
-```{r}
-#| echo: false
-# Count adjective-noun pairs
-
-adj_noun_counts <- influencer_adj |>
-  mutate(noun = tolower(noun)) |>
-  inner_join(articles_body |> select(unique_file_id, filename),
-             by = c("article_id" = "unique_file_id")) |>
-  group_by(adjective, noun) |>
-  summarise(
-    frequency = n(),
-    articles = n_distinct(filename),
-    .groups = "drop"
-  ) |>
-  arrange(desc(frequency))
-
-datatable(adj_noun_counts,
-          caption = "Top adjective-label pairs describing political influencers",
-          options = list(pageLength = 10))
-```
-
-<br>
-
-::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
-**Summary of Adjectives Attached to Influencer Terms**
-
-Adjectives attached to influencers are mostly ideological, with some evaluative terms. Comparing shares within each leaning, “conservative” is the most frequent adjective in all three outlet groups, and it is especially dominant in center outlets (about 32% of influencer adjectives, compared with about 19% in left-leaning and 17% in right-leaning outlets). “Popular” is the second most common adjective in left-leaning and center outlets.
-
-Beyond these shared terms, left-leaning outlets more often use right-oriented labels such as “pro-Trump,” “far-right,” “MAGA,” and “rightwing,” while right-leaning outlets more often use left-oriented labels such as “far-left,” “radical,” and “liberal,” along with evaluative terms such as “controversial.” Center outlets combine both, with “far-right” and “rightwing” alongside “controversial,” “influential,” and “partisan.”
-:::
-
-<br>
-
-**RQ2: How often are political social media influencers represented as independent political actors, as actors working for others, as targets of others' actions, or only as mentioned, and does this differ by the political leaning of news outlets?**
-
-**Method**
-
-To address RQ2, I used gpt-5-nano through the ellmer package in R to classify a stratified random sample of 450 influencer mentions (150 per media leaning), using each keyword-in-context passage as the unit of analysis.
+To address RQ1, I used gpt-5-nano through the ellmer package in R to classify a stratified random sample of 450 influencer mentions (150 per media leaning), using each keyword-in-context passage as the unit of analysis.
 
 Mentions were coded as independent, agent, target, or mentioned (see Appendix B). After refining the prompt on 20 pilot cases through iteration, I ran the final prompt twice on the pilot; the two runs agreed on 17 of 20 cases (85%). The remaining 430 mentions were then classified in batches of 50 using the final prompt.
 
@@ -938,56 +637,249 @@ datatable(roles_counts,
 <br>
 
 ```{r echo=FALSE}
-# One example per role and media leaning (from the classified mentions of the cleaned corpus)
+# Five example excerpts of influencer roles (from the classified mentions of the cleaned corpus)
 role_examples <- tibble(
-  Role = c("independent", "independent", "independent",
-           "agent", "agent", "agent",
-           "target", "target", "target",
-           "mentioned", "mentioned", "mentioned"),
-  Leaning = c("Left", "Center", "Right",
-              "Left", "Center", "Right",
-              "Left", "Center", "Right",
-              "Left", "Center", "Right"),
-  Outlet = c("USA Today", "The Hill", "Fox News",
-             "The New York Times", "The Hill", "Just the News",
-             "The Associated Press", "Forbes", "Fox News",
-             "Axios", "The Hill", "Fox News"),
+  Role = c("independent", "agent", "target", "target", "mentioned"),
+  Leaning = c("Center", "Left", "Center", "Right", "Right"),
+  Outlet = c("The Hill", "The New York Times", "Forbes", "Fox News", "Fox News"),
   Excerpt = c(
-    "Podcaster Joe Rogan... called the administration's refusal to release more information about... Jeffrey Epstein a 'line in the sand.'",
     "Conservative influencer Mila Joy had posted the exact same language slamming 'RINOs in Congress'...",
-    "Streamer Hasan Piker calls the accusations against Omar a paperwork violation brought by terrorists.",
     "The city's Campaign Finance Board used an outside firm to pay 18 influencers... to help boost voter turnout.",
-    "Piker, who is one of the most popular streamers on... Twitch, campaigned with Michigan Senate candidate Abdul ElSayed...",
-    "The group allegedly pays online influencers up to $8,000 a month to disseminate talking points favorable to the Democratic Party.",
-    "Berman's bill would give the state's Fair Political Practices Commission... the power to fine influencers...",
     "Trump doubles down on the criticism of MAGA influencers and reporters questioning the lack of answers from the administration's Epstein probe...",
     "Tonight, Democrats are once again trying to defend and distance themselves from leftwing streamer Hasan Piker.",
-    "...today 'a lot of our voters get their information' from influencers.",
-    "...politicians faced pressure from the media, the people, and influencers...",
     "They come to places like Michigan, they don't think a streamer in California is raising the price of their gas."
   )
 )
 
 datatable(role_examples,
           caption = "Example excerpts for each influencer role by media leaning",
-          options = list(pageLength = 12))
+          options = list(pageLength = 5))
 ```
 
 <br>
 
 ::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
-**Summary of the Roles of Influencers Discussed in the Coverage**
+### Summary of the Roles of Influencers Discussed in the Coverage
 
 Across all outlet groups, influencers were usually just mentioned or shown as acting independently. Right-leaning outlets (43.3%) mostly mentioned influencers in relation to other political topics, but left- and center-leaning outlets highly portrayed them as independent actors (44.0% and 48.7%). Their role as agents or targets of others was less common; however, left-leaning outlets portrayed influencers as agents more often (12.7%), while center- and right-leaning outlets more often portrayed them as targets (20.0% and 15.3%).
 
-The example passages illustrate outlets presenting influencers as independent actors when they report them commenting on or criticizing political figures. They portray influencers as agents when they describe them being paid or recruited by campaigns and other groups to spread political messages, boost voter turnout, or campaign with candidates, and as targets when they report them facing criticism, fines, or distancing. When outlets merely mention influencers, they refer to them as a source of voters' information or name them in passing.
+The example passages show outlets presenting influencers as independent actors when they report them posting about or criticizing political figures, and as agents when they describe them being paid to spread political messages, such as a campaign finance board paying influencers to boost voter turnout. Influencers appear as targets when others criticize them or distance themselves from them, as with Trump's criticism of MAGA influencers and Democrats distancing themselves from Hasan Piker. When outlets merely mention influencers, they name them in passing, as in a reference to "a streamer in California."
 :::
 
 <br>
 
-**RQ3: Which themes are political social media influencers associated with in U.S. news coverage, and how do these themes differ by the political leaning of news outlets?**
+## RQ2: Adjectives and Phrases
 
-**Method**
+**What adjectives and surrounding phrases do U.S. news outlets use to describe political social media influencers, and how do these differ by outlet political leaning?**
+
+### Method
+
+To address RQ2, I used the lines containing these influencer mentions. To describe the context of coverage, I used bigrams, which are pairs of consecutive words (e.g., "white house," "maga influencers"). Before counting, I standardized the spelling of a few recurring terms (e.g., "far-right" to "farright," "El-Sayed" to "ElSayed," "President Trump" to "Donald Trump") so that variants were counted together. I then split the lines mentioning influencers into bigrams and removed any bigram containing a stop word (e.g., "the," "of") or a number. I also removed broadcast and source markers (e.g., "video clip," "commercial break," "fox news") and name fragments that repeated other bigrams (e.g., "streamer hasan," "podcaster joe"). Results show the 20 most frequent bigrams in each leaning as a share of all bigrams in that leaning. To identify adjectives, I used dependency parsing (udpipe) to extract adjectives that directly modify influencer labels, removing generic terms such as "social," "online," and "political." All comparisons use shares within each media leaning.
+
+<br>
+
+::: {style="text-align: center;"}
+### Top Two-Word Phrases Around Influencer Mentions
+:::
+
+```{r}
+#| label: Create bigrams
+#| include: false
+# Create bigrams
+data(stop_words)
+
+# Bigrams only from lines that mention influencers
+bigrams <- articles_body  |> 
+  filter(str_detect(sentence, regex("influencer|content creator|podcaster|podcast host|youtuber|tiktoker|streamer|social media star|youtube star|tiktok star", ignore_case = TRUE)))  |> 
+  unnest_tokens(bigram, sentence, token = "ngrams", n = 2)
+
+# Filter out stop words
+
+bigrams1 <- bigrams |>
+  filter(!is.na(bigram)) |>
+  separate(bigram, c("word1", "word2"), sep = " ")
+
+bigrams_leaning <- bigrams1 |>
+  filter(!word1 %in% stop_words$word) |>
+  filter(!word2 %in% stop_words$word) |>
+  filter(!grepl('[0-9]', word1)) |>
+  filter(!grepl('[0-9]', word2)) |>
+  mutate(bigram = paste(word1, word2)) |>
+  # Clean the junk 
+  filter(!bigram %in% c(
+    "video clip",
+    "begin video",
+    "end video",
+    "commercial break",
+    "unidentified male",
+    "unidentified female",
+    "cnn anchor",
+    "fox news",
+    "news channel",
+    "getty images",
+    "contributed reporting",
+    "news weather",
+    "weather sports",
+    "streaming video",
+    "video head",
+    "newstex authoritative",
+    "authoritative content",
+    "o'sullivan voice",
+    "ford jr",
+    "news contributor",
+    "kevin corke",
+    "york times",
+    "streamer hasan",
+    "podcaster joe",
+    "media influencers",
+    "media influencer",
+    "president donald")) |>
+  count(media_leaning, bigram, sort = TRUE) |>
+  group_by(media_leaning) |>
+  # share of all bigrams within each leaning (pct_total)
+  mutate(pct_total = n / sum(n)) |>
+  slice_max(n, n = 20) |>
+  ungroup()
+```
+
+```{r}
+#| label: bigram by leanings
+#| echo: false
+bigrams_leaning |>
+  mutate(media_leaning = factor(media_leaning, levels = c("Left", "Center", "Right"))) |> # I used Claude to order the panels 
+  ggplot(aes(x = reorder_within(bigram, pct_total, media_leaning), y = pct_total, fill = media_leaning)) +
+  geom_col(show.legend = FALSE) +
+  scale_x_reordered() +
+  scale_y_continuous(breaks = c(0, 0.01, 0.02),
+                     labels = scales::percent_format(accuracy = 1)) +
+  scale_fill_manual(values = c("Left" = "#2166AC", "Center" = "#7B3294", "Right" = "#B2182B")) +
+  coord_flip() +
+  facet_wrap(~media_leaning, scales = "free_y") +
+  labs(
+    title = "Top Two-Word Phrases by Media Leaning",
+    subtitle = "Share of bigrams in lines mentioning influencers, within each leaning",
+    y = "Percent of bigrams",
+    x = "",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+<br>
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+### Summary of Top Two Word Phrases
+
+Across all three groups, influencer terms most often referred to the White House and President Trump. Joe Rogan and Hasan Piker were the most-mentioned individuals, at similar levels in center and left-leaning outlets; Piker dominated right-leaning outlets.
+
+Center and left-leaning outlets more often used right-wing labels, while right-leaning outlets also used left-wing labels and referenced Abdul El-Sayed and his Michigan Senate campaign around influencer-related terms.
+:::
+
+<br>
+
+```{r include=FALSE}
+#| label: Adjective-noun parsing
+# Which Adjectives are mostly associated with those labels?
+udmodel <- udpipe_download_model(language = "english")
+udmodel <- udpipe_load_model(udmodel$file_model)
+
+annotated_text <- udpipe_annotate(udmodel,
+                                  x = influencer_lines$sentence,
+                                  doc_id = influencer_lines$unique_file_id,
+                                  parser = "default",
+                                  tagger = "default")
+annotated_df <- as.data.frame(annotated_text)
+
+adj_noun_pairs <- annotated_df |>
+  inner_join(
+    annotated_df |> select(doc_id, sentence_id, token, token_id, upos),
+    by = c("doc_id", "sentence_id", "head_token_id" = "token_id")
+  ) |>
+  # Filter for adjectives modifying nouns
+  filter(
+    dep_rel == "amod" &    # amod = adjectival modifier
+    upos.x == "ADJ" &      # first token is adjective
+    upos.y == "NOUN"       # head word is noun
+  ) |>
+  # Select and rename relevant columns
+  select(
+    article_id = doc_id,
+    sentence_id,
+    adjective = token.x,
+    noun = token.y
+  )
+
+# Keep Only adjectives that describe an influencer noun
+influencer_adj <- adj_noun_pairs |>
+  filter(str_detect(tolower(noun), "influencer|podcaster|streamer|youtuber|tiktoker|creator")) |>
+  mutate(adjective = tolower(adjective))
+# Cleaning
+adjjunk <- c("social", "content", "other", "online", "many", "political", "old", "several", "more", "most", "next", "digital", "live", "same", "comedian")
+influencer_adj <- influencer_adj |>
+  filter(!adjective %in% adjjunk)
+
+```
+
+```{r include=FALSE}
+# Count adjectives by media leaning
+influencer_adj_counts <- influencer_adj |>
+  inner_join(articles_body |> select(unique_file_id, filename, media_leaning),
+             by = c("article_id" = "unique_file_id")) |>
+  group_by(media_leaning, adjective) |>
+  summarise(
+    frequency = n(),
+    articles = n_distinct(filename),
+    .groups = "drop"
+  ) |>
+  arrange(desc(frequency))
+datatable(influencer_adj_counts,
+          caption = "Top adjectives describing political influencers by media leaning",
+          options = list(pageLength = 10))
+```
+
+```{r}
+#| echo: false
+# Top adjectives by media leaning
+influencer_adj_counts |>
+  group_by(media_leaning) |>
+  mutate(pct_total = frequency / sum(frequency)) |>
+  slice_max(frequency, n = 10) |>
+  ungroup() |>
+  mutate(media_leaning = factor(media_leaning, levels = c("Left", "Center", "Right"))) |>
+  ggplot(aes(x = reorder_within(adjective, pct_total, media_leaning), y = pct_total, fill = media_leaning)) +
+  geom_col(show.legend = FALSE) +
+  scale_x_reordered() +
+  scale_y_continuous(labels = scales::percent_format(accuracy = 1)) +
+  scale_fill_manual(values = c("Left" = "#2166AC", "Center" = "#7B3294", "Right" = "#B2182B")) +
+  coord_flip() +
+  facet_wrap(~media_leaning, scales = "free_y") +
+  labs(
+    title = "Top Adjectives Describing Political Influencers by Media Leaning",
+    subtitle = "Share of influencer adjectives within each leaning",
+    y = "Percent",
+    x = "",
+    caption = "Graphic by Shahariar Nobel, Dec 2026"
+  )
+```
+
+<br>
+
+::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
+### Summary of Adjectives Attached to Influencer Terms
+
+Adjectives attached to influencers are mostly ideological, with some evaluative terms. Comparing shares within each leaning, “conservative” is the most frequent adjective in all three outlet groups, and it is especially dominant in center outlets (about 32% of influencer adjectives, compared with about 19% in left-leaning and 17% in right-leaning outlets). “Popular” is the second most common adjective in left-leaning and center outlets.
+
+Beyond these shared terms, left-leaning outlets more often use right-oriented labels such as “pro-Trump,” “far-right,” “MAGA,” and “rightwing,” while right-leaning outlets more often use left-oriented labels such as “far-left,” “radical,” and “liberal,” along with evaluative terms such as “controversial.” Center outlets combine both, with “far-right” and “rightwing” alongside “controversial,” “influential,” and “partisan.”
+
+These patterns matter because adjectives show how news outlets categorize influencers for their audiences. Coverage mostly identified influencers by their political alignment rather than by their platform, content, or expertise, presenting them primarily as partisan actors. The prominence of "conservative" across all three outlet groups suggests that the political influencers who become newsworthy are mainly on the right. "Popular" points to audience reach as a key reason influencers are treated as politically relevant. Finally, each side more often attached extreme-marking labels ("far-right," "far-left," "radical") to influencers of the opposing camp, which may work to delegitimize them.
+:::
+
+<br>
+
+## RQ3: Themes
+
+**Which themes are political social media influencers associated with in U.S. news coverage, and how do these themes differ by the political leaning of news outlets?**
+
+### Method
 
 To address RQ3, I used Latent Dirichlet Allocation (LDA) topic modeling on the lines mentioning influencers, with each line treated as one document. Text was lowercased and stemmed, and stop words, punctuation, and numbers were removed; only terms appearing in at least five lines were kept. The model used six topics (Gibbs sampling, 500 iterations, alpha = 0.2, seed = 9161). Each topic was labeled after reading its top 10 words and its 20 highest-loading lines. Differences by leaning are reported as the mean topic proportion across each leaning's lines.
 
@@ -1196,7 +1088,7 @@ datatable(theme_lines,
 <br>
 
 ::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
-**Summary of the Themes Associated with Influencers**
+### Summary of the Themes Associated with Influencers
 
 "Piker as a Liability for Democrats" (streamer, Piker, Democrat, Hasan, El-Sayed, campaign) differed most by leaning: 25.5% of right-leaning, 16.2% of center, and 10.7% of left-leaning coverage. Its lines, mostly from Fox News, focused on Hasan Piker campaigning with Abdul El-Sayed in Michigan's Senate race and Democrats distancing themselves from him. "Influencers' Access to the Trump Administration" (White House, Trump, Epstein, administration, file) showed the opposite pattern, appearing most in center (18.5%) and left-leaning (16.1%) coverage and least in right-leaning coverage (10.9%), with lines about Epstein-file binders given to influencers at the White House and podcasters appointed to government posts.
 
@@ -1205,33 +1097,35 @@ Left-leaning outlets gave the most attention to "Paid Political Influencers and 
 
 <br>
 
-**Conclusion**
+## Conclusion
 
-U.S. news coverage portrayed political social media influencers predominantly as independent actors or mentioned them in passing, most often alongside Donald Trump, the White House, Joe Rogan, and Hasan Piker. "Influencer" was the dominant label (55% of mentions), and "conservative" was the most frequent adjective in all three outlet groups, suggesting that coverage associated political influencers mainly with the right.
+News coverage most often treated political social media influencers as political actors in their own right. Across all three outlet groups, influencers were usually shown acting independently (35.3% to 48.7% of mentions) or were mentioned in passing, while portrayals of them as agents working for parties, campaigns, or governments were relatively rare (3.3% to 12.7%).
 
-Differences by leaning centered on which side's influencers received attention. Left-leaning outlets more often used right-oriented descriptors ("pro-Trump," "far-right," "MAGA") and gave more attention to paid political influencers (20.7%) and conflict among MAGA influencers (17.3%). Right-leaning outlets more often used left-oriented descriptors ("far-left," "radical"), and their largest theme was Piker as a liability for Democrats (25.5%, vs. 10.7% in left-leaning outlets). Right-leaning outlets also more often referred to individual influencers (65.5% singular, vs. 47.6% in left-leaning outlets) and mentioned them in passing (43.3%), while left-leaning outlets more often portrayed them as agents working for others (12.7%). Center outlets portrayed influencers as independent actors (48.7%) and targets (20.0%) more often than the other groups did, and gave the most attention to influencers' access to the Trump administration (18.5%). This indicates an attention to influencers' informational role in politics.
+These roles differed by outlet leaning in ways that match the other findings. Left-leaning outlets most often presented influencers as agents (12.7%), which fits their greater attention to paid political influencers and disclosure rules (20.7%). Center outlets most often presented influencers as independent actors (48.7%) and as targets of others' actions (20.0%). Right-leaning outlets most often mentioned influencers in passing (43.3%), and their largest theme was Hasan Piker as a liability for Democrats (25.5%, vs. 10.7% in left-leaning outlets).
+
+The language around influencers followed a similar partisan pattern. "Conservative" was the most frequent adjective in all three groups, consistent with the themes' attention to MAGA influencers and the Trump administration. At the same time, left-leaning outlets more often used right-oriented descriptors ("pro-Trump," "far-right," "MAGA"), while right-leaning outlets more often used left-oriented ones ("far-left," "radical").
 
 Overall, outlets mostly discussed influencers in connection with campaigns, the Trump administration, and partisan conflict, and each side gave more attention to influencers tied to the opposing camp.
 
 <br>
 
-**Limitations**
+## Limitations
 
-Nexis Uni’s uneven outlet coverage, which omits some major center and right-wing outlets and over-represents others, may limit how well the findings generalize to U.S. news coverage. The study also combined broadcast transcripts and print news without analyzing them separately. Search terms may have biased the dataset.
+Nexis Uni’s uneven outlet coverage, which omits some major center and right-leaning outlets and over-represents others, may limit how well the findings generalize to U.S. news coverage. Outlet leaning followed the AllSides Media Bias Chart, whose ratings are contested (e.g., the AP is rated left, while Reason and Forbes are rated center); future work should compare these results with another bias rating system. The study also combined broadcast transcripts and print news without analyzing them separately. Search terms may have biased the dataset.
 
-The AI classifier agreed with human coding in 91.1% of validated cases (41 of 45), but it tended to miss target roles, so the share of targets in RQ2 may be underestimated.
+The AI classifier agreed with human coding in 91.1% of validated cases (41 of 45), but it tended to miss target roles, so the share of targets in RQ1 may be underestimated.
 
 Future work could triangulate with another database to produce a more representative dataset and combine computational and human content analysis to better understand the coverage.
 
 <br>
 
-**AI Disclosure**
+## AI Disclosure
 
 While the class codes form the structure of the analysis, I used Claude (Anthropic) to debug and adjust my analysis. Specific uses are noted in the source code as comments.
 
 <br>
 
-**References**
+## References
 
 Agresti, A. (2019). *An introduction to categorical data analysis* (3rd ed.). John Wiley & Sons.
 
@@ -1241,4 +1135,27 @@ Riedl, M. J., Lukito, J., & Woolley, S. C. (2023). Political influencers on soci
 
 <br>
 
-[**Appendix**](https://docs.google.com/document/d/1RdWTSBAyNHRiAMN0F1XQG0mGq-QHIiOwjX0lCxuhyxQ/edit?usp=sharing)
+## Appendix A: Data Collection
+
+Database: Nexis Uni. Date range: Jan. 1, 2025–Nov. 30, 2026. Filters: News; United States; English; outlets on the AllSides Media Bias Chart (written articles and TV transcripts).
+
+Search string:
+
+`( influencer! OR "content creator!" OR podcaster! OR "podcast host" OR YouTuber! OR TikToker! OR streamer! OR "social media star" OR "YouTube star" OR "TikTok star" ) W/15 ( politic! OR election! OR voter! OR "White House" OR Congress! OR Senate! OR presidential! OR Republican! OR Democrat! OR GOP OR "G.O.P." OR MAGA OR midterm! OR "campaign trail" ) AND ( hlead( influencer! OR "content creator!" OR podcaster! OR "podcast host" OR YouTuber! OR TikToker! OR streamer! OR "social media star" OR "YouTube star" OR "TikTok star" ) OR atleast3( influencer! OR "content creator!" OR podcaster! OR "podcast host" OR YouTuber! OR TikToker! OR streamer! OR "social media star" OR "YouTube star" OR "TikTok star" ) )`
+
+Media leaning (AllSides): Left and Lean Left = Left; Center = Center; Lean Right and Right = Right.
+
+- Left: CNN, The New York Times, USA Today, Atlantic Online, Axios, The Associated Press, Business Insider, The Nation Blogs, NBCNEWS.com, The New Yorker
+- Center: The Hill, Newsweek.com, Reason, Forbes.com, The Christian Science Monitor
+- Right: Fox News, The Daily Caller, MailOnline, Just the News, RealClearPolitics, National Review
+
+## Appendix B: Codebook for Influencer Roles (RQ1)
+
+Unit of analysis: one keyword-in-context passage (the influencer term with up to 50 words before and after). Only the influencer(s) named by the term are coded. Each passage receives one category.
+
+| Role | Definition |
+|----|----|
+| Independent | The influencer says, posts, comments, criticizes, questions, or expresses a view, or does something on their own, for themselves. |
+| Agent | The influencer works for, helps, promotes, supports, spreads the message of, or is paid by a party, candidate, campaign, government, or company. |
+| Target | Someone else does something to the influencer (criticizes, calls them dangerous or controversial, bans, attacks, threatens, sues, shoots, kills, distances from, refuses to work with). |
+| Mentioned | None of the above applies. |
