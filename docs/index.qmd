@@ -1154,7 +1154,7 @@ Media leaning (AllSides): Left and Lean Left = Left; Center = Center; Lean Right
 Unit of analysis: one keyword-in-context passage (the influencer term with up to 50 words before and after). Only the influencer(s) named by the term are coded. Each passage receives one category.
 
 | Role | Definition |
-|----|----|
+|------------------------------------|------------------------------------|
 | Independent | The influencer says, posts, comments, criticizes, questions, or expresses a view, or does something on their own, for themselves. |
 | Agent | The influencer works for, helps, promotes, supports, spreads the message of, or is paid by a party, candidate, campaign, government, or company. |
 | Target | Someone else does something to the influencer (criticizes, calls them dangerous or controversial, bans, attacks, threatens, sues, shoots, kills, distances from, refuses to work with). |
