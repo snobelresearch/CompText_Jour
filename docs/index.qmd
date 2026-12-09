@@ -858,7 +858,7 @@ influencer_adj_counts |>
 <br>
 
 ::: {style="background-color:#fffde7; padding:4px; border-radius:4px;"}
-### Summary of Adjectives Attached to Influencer Terms
+### Summary of RQ2: Phrases and Adjectives
 
 Across all three groups, influencer terms most often appeared alongside the White House and President Trump, and Joe Rogan and Hasan Piker were the most-mentioned individuals. Piker dominated right-leaning outlets, where phrases also referenced Abdul El-Sayed and his Michigan Senate campaign.
 
