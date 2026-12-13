@@ -75,15 +75,17 @@ articles_df |>
 
 ```{r}
 #| include: false
+#filter the body text only
+# Adapted from the class data cleaning code (Oct 5): Nexis Uni files start the text after a "Body" line and end it at "Load-Date:"
 articles_body <- articles_df |>
-  mutate(sentence = str_squish(sentence)) |>       
+  mutate(sentence = str_squish(sentence)) |>        # trim extra spaces
   group_by(filename) |>
   mutate(
     line       = row_number(),
     # body starts after the "Body" line
     body_start = which(sentence == "Body")[1],
-    # body ends at the first of these markers
-    body_end   = coalesce(which(str_detect(sentence, regex("^(Load-Date:|Classification|End of Document)", ignore_case = TRUE)))[1], n() + 1L)
+    # body ends at the Load-Date line
+    body_end   = coalesce(which(str_detect(sentence, regex("^Load-Date:", ignore_case = TRUE)))[1], n() + 1L)
   ) |>
   filter(line > body_start, line < body_end) |>
   ungroup() |>
@@ -377,7 +379,7 @@ I first compiled a list of influencer-related terms for NexisUNi search, then us
 
 To address RQ1, I used gpt-5-nano through R’s ellmer package to classify a stratified random sample of 450 influencer mentions (150 per media leaning), using each KWIC passage as the unit of analysis.
 
-I developed a codebook to code the roles assigned to the influencers in the passages as independent, agent, target, or mentioned (see Appendix B) and wrote a prompt for the AI model to follow. The prompt was refined  through iteration on 20 pilot cases. After the prompt was finalized, two runs on the pilot agreed on 17 of 20 cases (85%). The 450 sample mentions were then classified in batches of 50 using the final prompt.
+I developed a codebook to code the roles assigned to the influencers in the passages as independent, agent, target, or mentioned (see Appendix B) and wrote a prompt for the AI model to follow (see Appendix C). The prompt was refined  through iteration on 20 pilot cases. After the prompt was finalized, two runs on the pilot agreed on 17 of 20 cases (85%). The 450 sample mentions were then classified in batches of 50 using the final prompt.
 
 For validation, I hand-coded a random 10% of cases (45) that AI model classified, and our agreement was 91.1% (41 agreed out of 45). Most errors involved influencers who were criticized or restricted by others but were not coded as targets, so the share of target roles may be underestimated.
 
@@ -1151,3 +1153,24 @@ Unit of analysis: one keyword-in-context passage (the influencer term with up to
 | Agent | The influencer works for, helps, promotes, supports, spreads the message of, or is paid by a party, candidate, campaign, government, or company. |
 | Target | Someone else does something to the influencer (criticizes, calls them dangerous or controversial, bans, attacks, threatens, sues, shoots, kills, distances from, refuses to work with). |
 | Mentioned | None of the above applies. |
+
+## Appendix C: Classification Prompt (gpt-5-nano)
+
+```         
+You are an academic researcher performing content analysis on news passages about influencers.
+Each item has a FILENAME, a TERM, and a CONTENT passage. Look only at the influencer or influencers named by TERM.
+Analyze each item and classify it based on these criteria:
+1. If the influencer says, posts, comments, criticizes, questions, or expresses a view, or does something on their own, for themselves, classify it as 'independent'
+2. If the influencer works for, helps, promotes, supports, spreads the message of, or is paid by a party, candidate, campaign, government, or company, classify it as 'agent'
+3. If someone else does something to the influencer (criticizes, calls them dangerous or controversial, bans, attacks, threatens, sues, shoots, kills, distances from, refuses to work with), classify it as 'target'
+4. If none of the above applies, classify it as 'mentioned'
+Classify every item.
+Return ONLY a CSV-formatted result with exactly two columns:
+filename,category
+For example:
+filename,category
+m1,independent
+m2,target
+m3,mentioned
+No additional text, explanations, or summary counts.
+```
